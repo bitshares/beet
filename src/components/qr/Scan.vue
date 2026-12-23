@@ -1,4 +1,7 @@
 <script setup>
+    import { Button } from "../ui/button";
+    import { Card, CardContent } from "../ui/card";
+    import { Progress } from "../ui/progress";
     import { ref, computed, inject, onMounted } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { QrcodeStream } from 'vue-qrcode-reader'
@@ -12,37 +15,44 @@
     let videoDevices = ref();
 
     /**
-     * Initializing the chosen camera
-     * @param {Promise} promise 
+     * Camera started
      */
-    function onInit (promise) {
+    function onCameraOn () {
         if (cameraError.value) {
             cameraError.value = false;
         }
         cameraInitializing.value = true;
-        promise
-            .catch((error) => {
-                console.log(error)
-                camera.value = 'off';
-                cameraError.value = true;
-                cameraInitializing.value = false;
-            })
-            .then(() => {
-                cameraInitializing.value = false;
-            })
+    }
+
+    /**
+     * Camera stopped
+     */
+    function onCameraOff () {
+        cameraInitializing.value = false;
+    }
+
+    /**
+     * Camera or decoding error
+     * @param {Error} error
+     */
+    function onError (error) {
+        console.log(error)
+        camera.value = 'off';
+        cameraError.value = true;
+        cameraInitializing.value = false;
     }
 
     let QRresult = ref();
     /**
      * Parsing the contents of the scanned QR code
-     * @param {String} content
+     * @param {Array} detectedBarcodes
      */
-    async function onDecode (content) {
-        if (!QRresult.value) {
+    async function onDetect (detectedBarcodes) {
+        if (!QRresult.value && detectedBarcodes.length > 0) {
             await timeout(1000);
-            QRresult.value = content;
+            QRresult.value = detectedBarcodes[0].rawValue;
             camera.value = 'off';
-            emitter.emit('detectedQR', content);
+            emitter.emit('detectedQR', detectedBarcodes[0].rawValue);
         }
     }
 
@@ -115,38 +125,31 @@
 </script>
 
 <template>
-    <div>
-        <span
-            v-if="!QRresult && camera !== 'off' && !cameraError"
-            style="height: 300px;"
-        >
-            <p>
+    <div class="space-y-3">
+        <template v-if="!QRresult && camera !== 'off' && !cameraError">
+            <p class="text-sm">
                 {{ t('common.qr.scan.title') }}
             </p>
-            <div style="display: flex; justify-content: center;">
-                <ui-card
-                    v-shadow="5"
-                    outlined
-                    style="height: 300px; width: 300px; border: 1px solid #C7088E;"
-                >
+            <Card class="mx-auto h-[300px] w-[300px] overflow-hidden">
+                <CardContent class="relative h-full p-0">
                     <qrcode-stream
                         :camera="camera"
                         :track="paintQR"
-                        class="qrcode-stream-wrapper"
-                        @init="onInit"
-                        @decode="onDecode"
+                        class="qrcode-stream-wrapper h-full w-full"
+                        @camera-on="onCameraOn"
+                        @camera-off="onCameraOff"
+                        @error="onError"
+                        @detect="onDetect"
                     >
-                        <span v-if="cameraInitializing">
-                            <ui-spinner
-                                style="padding-top: 65px;"
-                                active
-                            />
-                        </span>
+                        <div v-if="cameraInitializing" class="absolute inset-0 flex items-center justify-center">
+                            <Progress indeterminate class="w-2/3" />
+                        </div>
 
-                        <div style="display:none;">
+                        <div class="hidden">
                             <img
                                 id="beetScan"
                                 src="img/beetSmall.png"
+                                alt="Beet"
                             >
                         </div>
 
@@ -154,37 +157,32 @@
                             class="qrcode-stream-camera"
                             autoplay
                             playsinline
-                            object-fit="cover"
                         />
                     </qrcode-stream>
-                </ui-card>
-            </div>
-            <ui-button
+                </CardContent>
+            </Card>
+            <Button
                 v-if="videoDevices && videoDevices.length > 1"
+                variant="outline"
                 @click="switchCamera"
             >
-                Switch camera
-            </ui-button>
-        </span>
-        <span v-else>
-            <span v-if="cameraError">
-                <p>
-                    Your webcam failed to initialize, please try again.
-                </p>
-                <ui-button @click="switchCamera">
-                    Try again
-                </ui-button>
-            </span>
-            <span v-else>
-                <p>
-                    QR code scanned!
-                </p>
-                <ui-button @click="switchCamera">
-                    Scan another
-                </ui-button>
-            </span>
-
-        </span>
+                {{ t('common.qr.scan.switch') }}
+            </Button>
+        </template>
+        <template v-else>
+            <template v-if="cameraError">
+                <p class="text-sm">{{ t('common.qr.scan.initFail') }}</p>
+                <Button variant="outline" @click="switchCamera">
+                    {{ t('common.qr.scan.again') }}
+                </Button>
+            </template>
+            <template v-else>
+                <p class="text-sm">{{ t('common.qr.scan.scanned') }}</p>
+                <Button variant="outline" @click="switchCamera">
+                    {{ t('common.qr.scan.another') }}
+                </Button>
+            </template>
+        </template>
     </div>
 </template>
 

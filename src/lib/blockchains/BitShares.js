@@ -827,67 +827,143 @@ export default class BitShares extends BlockchainAPI {
      * @returns {Object} parsedAccount
      */
     async getAccount(accountName) {
-        let timeoutPromise = new Promise((resolve) => {
-            setTimeout(() => {
-                resolve(null);
-            }, 3000);
-        });
+        const { promise, resolve } = Promise.withResolvers();
+        let timeoutId = setTimeout(() => {
+            resolve(null);
+        }, 10000);
 
-        let timeLimitedPromise = new Promise(async (resolve, reject) => {
-            this.ensureConnection()
-                .then(() => {
-                    Apis.instance()
-                        .db_api()
-                        .exec("get_full_accounts", [[accountName], false])
-                        .then((response) => {
-                            if (
-                                !response ||
-                                !response.length ||
-                                !response[0].length
-                            ) {
-                                console.log({
-                                    error: "Failed to query blockchain",
-                                    apiURL: Apis.instance().url,
-                                    response: response,
-                                    accountName: accountName,
-                                });
-                                return reject("Failed to query BTS blockchain");
-                            }
-
-                            let parsedAccount = response[0][1].account;
-                            parsedAccount.active.public_keys =
-                                parsedAccount.active.key_auths;
-                            parsedAccount.owner.public_keys =
-                                parsedAccount.owner.key_auths;
-                            parsedAccount.memo = {
-                                public_key: parsedAccount.options.memo_key,
-                            };
-                            parsedAccount.balances = response[0][1].balances;
-                            return resolve(parsedAccount);
-                        })
-                        .catch((error) => {
-                            console.log(`get_full_accounts: ${error}`);
-                            return this._connectionFailed(
-                                reject,
-                                this._node,
-                                error
-                            );
+        try {
+            await this.ensureConnection();
+            clearTimeout(timeoutId);
+            Apis.instance()
+                .db_api()
+                .exec("get_full_accounts", [[accountName], false])
+                .then((response) => {
+                    if (
+                        !response ||
+                        !response.length ||
+                        !response[0].length
+                    ) {
+                        console.log({
+                            error: "Failed to query blockchain",
+                            apiURL: Apis.instance().url,
+                            response: response,
+                            accountName: accountName,
                         });
+                        throw "Failed to query BTS blockchain";
+                    }
+
+                    let parsedAccount = response[0][1].account;
+                    parsedAccount.active.public_keys =
+                        parsedAccount.active.key_auths;
+                    parsedAccount.owner.public_keys =
+                        parsedAccount.owner.key_auths;
+                    parsedAccount.memo = {
+                        public_key: parsedAccount.options.memo_key,
+                    };
+                    parsedAccount.balances = response[0][1].balances;
+                    resolve(parsedAccount);
                 })
                 .catch((error) => {
-                    console.log(`ensureConnection: ${error}`);
-                    reject(error);
+                    console.log(`get_full_accounts: ${error}`);
+                    resolve(null);
                 });
-        });
+        } catch (error) {
+            clearTimeout(timeoutId);
+            console.log(`ensureConnection: ${error}`);
+            resolve(null);
+        }
 
-        const fastestPromise = Promise.race([
-            timeLimitedPromise,
-            timeoutPromise,
-        ]).catch((error) => {
-            return null;
-        });
+        return promise;
+    }
 
-        return fastestPromise;
+    /**
+     * Format account details for use in account lookup
+     * @param {Array} account_data
+     * @param {Array} public_key_auths
+     * @param {Array} keypairs
+     * @returns {Array}
+     */
+    _buildMatrix(account_data, public_key_auths, keypairs) {
+        const getAccountDetails = (account, type) => {
+            let details = {
+                availWeight: 0,
+                canPropose: false,
+                canTransact: false
+            };
+            for (let auth of account[type].key_auths) {
+                if (public_key_auths.includes(auth[0])) {
+                    details.canPropose = true;
+                    details.availWeight += auth[1];
+                    if (auth[1] >= account[type].weight_threshold) {
+                        details.key = keypairs.find(x => x.pub == auth[0]).priv;
+                        details.canTransact = true;
+                    }
+                }
+            }
+            return details;
+        };
+
+        return account_data.map(account => {
+            let account_details = {
+                id: account.id,
+                name: account.name
+            };
+            account_details.active = getAccountDetails(account, 'active');
+            account_details.owner = getAccountDetails(account, 'owner');
+            account_details.importable = account_details.active.canTransact || account_details.owner.canTransact;
+            let memo = {
+                canSend: false
+            };
+            if (public_key_auths.includes(account.options.memo_key)) {
+                memo.key = keypairs.find(x => x.pub == account.options.memo_key).priv;
+                memo.canSend = true;
+            }
+            account_details.memo = memo;
+            return account_details;
+        });
+    }
+
+    /**
+     * Look up accounts controlled by the given public keys.
+     * Used for BTS bin file import verification.
+     * @param {Array} public_key_auths
+     * @param {Array} keyPairs
+     * @returns {Array}
+     */
+    async lookupAccounts(public_key_auths, keyPairs) {
+        try {
+            await this.ensureConnection();
+
+            let account_ids = await Apis.instance()
+                .db_api()
+                .exec("get_key_references", [public_key_auths]);
+
+            let accounts = new Set(account_ids.flat());
+
+            let refs = Array.from(accounts).map(account =>
+                Apis.instance()
+                    .db_api()
+                    .exec("get_account_references", [account])
+                    .then(res => {
+                        if (res.length > 0) {
+                            res.forEach(ref => accounts.add(ref));
+                        }
+                    })
+            );
+
+            await Promise.all(refs);
+
+            let finalAccounts = Array.from(accounts);
+
+            return await Apis.instance()
+                .db_api()
+                .exec("get_accounts", [finalAccounts])
+                .then(res => this._buildMatrix(res, public_key_auths, keyPairs));
+        } catch (error) {
+            console.log(error);
+            throw error;
+        }
     }
 
     /*
@@ -1121,6 +1197,9 @@ export default class BitShares extends BlockchainAPI {
             // getAccount has already ensureConnection
             this.getAccount(accountName)
                 .then((account) => {
+                    if (!account) {
+                        return resolve(null);
+                    }
                     let neededAssets = [];
                     for (let i = 0; i < account.balances.length; i++) {
                         neededAssets.push(account.balances[i].asset_type);
@@ -1607,6 +1686,58 @@ export default class BitShares extends BlockchainAPI {
     }
 
     /*
+     * Create a memo object from raw memo public keys.
+     *
+     * Unlike `_createMemoObject` (kept for backwards compatibility with the
+     * existing transfer/request flows), this variant takes the already-resolved
+     * memo public keys and a WIF memo key. It is used by the main process when
+     * re-encrypting an incoming memo before signing.
+     *
+     * A memo addressed to the wallet itself is intentionally left decrypted.
+     *
+     * @param {String} from - sender memo public key
+     * @param {String} to - recipient memo public key
+     * @param {String|null} optionalNonce
+     * @param {String|Buffer} message
+     * @param {String} memoKey - WIF private memo key
+     * @returns {Object} memo object
+     */
+    _createMemoObjectFromKeys(
+        from,
+        to,
+        optionalNonce = null,
+        message,
+        memoKey
+    ) {
+        let processedMessage;
+        let nonce = optionalNonce ?? TransactionHelper.unique_nonce_uint64();
+
+        if (
+            (from === "BTS1111111111111111111111111111111114T1Anm" && to === "BTS1111111111111111111111111111111114T1Anm") ||
+            (from === "TEST1111111111111111111111111111111114T1Anm" && to === "TEST1111111111111111111111111111111114T1Anm")
+        ) {
+            // The memo has been intentionally left decrypted
+            processedMessage = Buffer.isBuffer(message)
+                ? message.toString("utf-8")
+                : message;
+        } else {
+            processedMessage = Aes.encrypt_with_checksum(
+                PrivateKey.fromWif(memoKey),
+                to,
+                nonce,
+                message
+            );
+        }
+
+        return {
+            from,
+            to,
+            nonce,
+            message: processedMessage,
+        };
+    }
+
+    /*
      * Broadcast a transfer operation on the Bitshares blockchain.
      * @param {String} key
      * @param {String} from
@@ -1638,6 +1769,10 @@ export default class BitShares extends BlockchainAPI {
             to = await this.getAccount(to);
         } catch (error) {
             console.log(error);
+        }
+
+        if (!from || !to) {
+            throw "Account not found";
         }
 
         let memoObject;
@@ -1695,9 +1830,11 @@ export default class BitShares extends BlockchainAPI {
      * @param {Object} object
      * @returns {String}
      */
-    getExplorer(object) {
+    getExplorer(object, chain) {
         if (object.accountName) {
-            return "https://blocksights.info/#/accounts/" + object.accountID;
+            return `https://blocksights.info/#/accounts/${object.accountName}${
+                chain && chain === "BTS_TEST" ? `?network=testnet` : ``
+            }`;
         } else if (object.opid) {
             // 1.11.833380474
             return "https://blocksights.info/#/operations/" + object.opid;
@@ -1719,6 +1856,100 @@ export default class BitShares extends BlockchainAPI {
             memo: true,
             owner: false,
         };
+    }
+
+    /*
+     * Tear down the BitShares WebSocket singleton.
+     * Called by the factory on chain switch and at app shutdown.
+     */
+    async disconnect() {
+        this._isConnected = false;
+        this._isConnectedToNode = null;
+        try {
+            await Apis.close();
+        } catch (error) {
+            console.log({ error, location: "disconnect" });
+        }
+    }
+
+    /*
+     * Recalculate fees after updating an operation (e.g. after a memo was
+     * re-encrypted, which can change the operation size and therefore the fee).
+     * @param {Array} operation - [type, data] operation tuple
+     * @returns {Object} transaction object
+     */
+    calculateFee(operation) {
+        return (async () => {
+            try {
+                await this.ensureConnection();
+
+                let _refOperation = operation[1];
+                if (_refOperation.fee) {
+                    _refOperation.fee.amount = 0; // force a fee recalculation!
+                }
+
+                let tr = new TransactionBuilder();
+                tr.add_type_operation("transfer", _refOperation);
+
+                try {
+                    await tr.set_required_fees();
+                } catch (error) {
+                    console.log({ error, location: "set_required_fees" });
+                }
+
+                return tr.toObject();
+            } catch (error) {
+                console.log({ error, location: "calculateFee" });
+                throw error;
+            }
+        })();
+    }
+
+    /*
+     * Returns the public keys required to sign the given transaction.
+     * Authoritative check via `get_required_signatures` RPC, handling
+     * multi-operation transactions where different ops require different
+     * authorities (union of requirements).
+     * @param {Object|Array} operation - transaction JSON
+     * @param {Array<string>} available_keys - candidate public keys
+     * @returns {Promise<Array<string>>} subset of available_keys that are required
+     */
+    async getRequiredSignatures(operation, available_keys) {
+        await this.ensureConnection();
+        let tr;
+        try {
+            tr = await this._parseTransactionBuilder(operation);
+        } catch (error) {
+            console.log({ error, location: "getRequiredSignatures._parseTransactionBuilder" });
+            throw new Error("Failed to parse transaction for signature check");
+        }
+        if (!available_keys || !available_keys.length) return [];
+        return await tr.get_required_signatures(available_keys);
+    }
+
+    /*
+     * Returns all potential signing keys for the transaction (union).
+     * @param {Object|Array} operation
+     * @returns {Promise<Object>} { pubkeys, addys }
+     */
+    async getPotentialSignatures(operation) {
+        await this.ensureConnection();
+        let tr;
+        try {
+            tr = await this._parseTransactionBuilder(operation);
+        } catch (error) {
+            console.log({ error, location: "getPotentialSignatures._parseTransactionBuilder" });
+            throw new Error("Failed to parse transaction for potential signatures");
+        }
+        return await tr.get_potential_signatures();
+    }
+
+    /*
+     * BitShares supports the browser/web request mode
+     * @returns Boolean
+     */
+    supportsWeb() {
+        return true;
     }
 
     /*
@@ -1784,6 +2015,7 @@ export default class BitShares extends BlockchainAPI {
                 "fee_paying_account",
                 "authorized_account",
                 "withdraw_from_account",
+                "withdraw_to_account",
                 "committee_member_account",
                 "creator",
                 "owner",
@@ -1815,7 +2047,7 @@ export default class BitShares extends BlockchainAPI {
                 "asset_to_withdraw.asset_id",
                 "amount_to_claim.asset_id",
                 "additional_collateral.asset_id",
-                "debt_covered.asset_id",
+                "debtCovered.asset_id",
                 "amount_for_new_target.asset_id",
                 "asset_a",
                 "asset_b",
@@ -1835,7 +2067,7 @@ export default class BitShares extends BlockchainAPI {
 
             for (let k = 0; k < idKeys.length; k++) {
                 const id = get(op, idKeys[k]);
-                if (id && !accountsToFetch.includes(id)) {
+                if (id && typeof id === 'string' && !accountsToFetch.includes(id)) {
                     accountsToFetch.push(id);
                 }
             }

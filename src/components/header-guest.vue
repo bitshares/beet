@@ -12,26 +12,21 @@
 </script>
 
 <template>
-    <div class="top">
-        <ui-grid class="container-fluid">
-            <ui-grid-cell
-                class="largeHeader"
-                columns="12"
-            >
-                <langSelect location="guest" />
-                <img
-                    src="img/beet.png"
-                    alt
-                    width="150"
-                    height="150"
-                >
-                <div class="beet-typo">
-                    Beet
-                </div>
-                <h3 class="h3">
-                    {{ t("common.welcome" ) }}
-                </h3>
-            </ui-grid-cell>
-        </ui-grid>
+    <div class="relative flex flex-col items-center justify-center w-full h-full text-center">
+        <div class="absolute top-2 right-2">
+            <langSelect location="guest" />
+        </div>
+        <img
+            src="img/beet.png"
+            alt="Beet"
+            width="150"
+            height="150"
+        >
+        <div class="text-2xl font-semibold">
+            Beet
+        </div>
+        <h3 class="text-lg">
+            {{ t("common.welcome" ) }}
+        </h3>
     </div>
 </template>

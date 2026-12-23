@@ -1,59 +1,50 @@
-import {ipcRenderer} from 'electron';
-import util from 'util';
 
+/**
+ * Logger that forwards renderer logs to the main process over IPC.
+ * Falls back to the console when used outside a renderer (e.g. main process).
+ */
 class RendererLogger {
 
     constructor() {
 
     }
+    _send(level, msg) {
+        if (typeof window !== 'undefined' && window.electron && window.electron.log) {
+            window.electron.log({
+                level: level,
+                data: this.serialize(msg)
+            });
+        } else {
+            console.log(`[${level}]`, msg);
+        }
+    }
     log(msg) {
-        ipcRenderer.send('log', {
-            level: 'log',
-            data: this.serialize(msg)
-        })
+        this._send('log', msg)
     }
     info(msg) {
-        ipcRenderer.send('log', {
-            level: 'info',
-            data: this.serialize(msg)
-        })
+        this._send('info', msg)
     }
     warning(msg) {
-        ipcRenderer.send('log', {
-            level: 'warning',
-            data: this.serialize(msg)
-        })
+        this._send('warning', msg)
     }
     error(msg) {
-        ipcRenderer.send('log', {
-            level: 'error',
-            data: this.serialize(msg)
-        })
+        this._send('error', msg)
     }
     verbose(msg) {
-        ipcRenderer.send('log', {
-            level: 'verbose',
-            data: this.serialize(msg)
-        })
+        this._send('verbose', msg)
     }
     debug(msg) {
-        ipcRenderer.send('log', {
-            level: 'debug',
-            data: this.serialize(msg)
-        })
+        this._send('debug', msg)
     }
     transient(msg) {
-        ipcRenderer.send('log', {
-            level: 'transient',
-            data: this.serialize(msg)
-        })
+        this._send('transient', msg)
     }
     serialize(obj) {
-        return util.inspect(obj, {
-            compact: true,
-            breakLength: 80,
-            depth: 3
-        })
+        try {
+            return typeof obj === 'string' ? obj : JSON.stringify(obj);
+        } catch (error) {
+            return String(obj);
+        }
     }
 }
 export default  RendererLogger;

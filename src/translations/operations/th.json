@@ -3,11 +3,11 @@
     "content": "เนื้อหา"
   },
   "receipt": {
-    "id": "รหัสธุรกรรม: { resultID }",
-    "block": "หมายเลขบล็อก: { resultBlockNum }",
-    "trxNum": "หมายเลขธุรกรรม: { resultTrxNum }",
-    "expiration": "การหมดอายุ: { resultExpiration }",
-    "signatures": "ลายเซ็น: { resultSignatures }"
+    "id": "รหัสธุรกรรม: {resultID}",
+    "block": "หมายเลขบล็อก: {resultBlockNum}",
+    "trxNum": "หมายเลขธุรกรรม: {resultTrxNum}",
+    "expiration": "การหมดอายุ: {resultExpiration}",
+    "signatures": "ลายเซ็น: {resultSignatures}"
   },
   "link": {
     "title": "คำขอเชื่อมโยงบัญชี",
@@ -51,7 +51,7 @@
     "to": "ผู้รับ",
     "amount": "จำนวน",
     "memo": "บันทึก",
-    "request": "แอป: '{appName}' จาก '{origin}' ต้องการเริ่มต้นการถ่ายโอนจาก { chain }:{ accountName }",
+    "request": "แอป: '{appName}' จาก '{origin}' ต้องการเริ่มต้นการถ่ายโอนจาก {chain}:{accountName}",
     "request_cta": "คุณต้องการที่จะดำเนินการมัน?",
     "accept_btn": "เข้าสู่ระบบ",
     "reject_btn": "ไม่สนใจ",
@@ -66,7 +66,7 @@
       "result": "ลายเซ็นดิบต่อไปนี้ได้รับการอนุมัติ:"
     },
     "loading": "กำลังโหลดรายละเอียดธุรกรรมจาก blockchain โปรดรอสักครู่",
-    "request": "แอป: '{appName}' จาก '{origin}' ได้ส่งธุรกรรมต่อไปนี้สำหรับบัญชี { chain }:{ accountName }",
+    "request": "แอป: '{appName}' จาก '{origin}' ได้ส่งธุรกรรมต่อไปนี้สำหรับบัญชี {chain}:{accountName}",
     "summary": "ธุรกรรมนี้มีการดำเนินการ {numOps} รายการ คุณสามารถเรียกดูได้ด้านล่าง",
     "summary_single": "ธุรกรรมนี้มีการดำเนินการเดียว คุณสามารถเรียกดูได้ด้านล่าง",
     "request_cta": "คุณต้องการที่จะดำเนินการมัน?",
@@ -86,7 +86,7 @@
   "vote": {
     "title": "คำขอลงคะแนนเสียง",
     "result": "ผลการโหวต",
-    "request": "แอป: '{appName}' จาก '{origin}' ต้องการให้คุณโหวตให้กับ {entity} ต่อไปนี้ด้วยบัญชี { chain }:{ accountName }",
+    "request": "แอป: '{appName}' จาก '{origin}' ต้องการให้คุณโหวตให้กับ {entity} ต่อไปนี้ด้วยบัญชี {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "อนุมัติ",
     "reject_btn": "ไม่สนใจ"
@@ -94,7 +94,7 @@
   "message": {
     "title": "ลงชื่อขอข้อความ",
     "result": "เซ็นผลข้อความ",
-    "request": "แอป: '{appName}' จาก '{origin}' ต้องการให้คุณลงนามข้อความต่อไปนี้ด้วยบัญชี { chain }:{ accountName }",
+    "request": "แอป: '{appName}' จาก '{origin}' ต้องการให้คุณลงนามข้อความต่อไปนี้ด้วยบัญชี {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "อนุมัติ",
     "reject_btn": "ไม่สนใจ"

@@ -1,4 +1,7 @@
 <script setup>
+    import { Button } from "../ui/button";
+    import { Card, CardContent } from "../ui/card";
+    import { Alert, AlertDescription } from "../ui/alert";
     import { ref, inject } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { QrcodeDropZone } from 'vue-qrcode-reader'
@@ -12,26 +15,27 @@
 
     /**
      * Dragged image QR attempt
-     * @param {Promise} promise 
+     * @param {Array} detectedCodes
      */
-    async function onDetect (promise) {
-        let detectedQR;
-        try {
-            detectedQR = await promise
-        } catch (error) {
-            if (error.name === 'DropImageFetchError') {
-                error.value = "Cross-origin images like this are unsupported.";
-            } else if (error.name === 'DropImageDecodeError') {
-                error.value = "Couldn't decode QR in image.";
-            } else {
-                error.value = 'QR detection error';
-            }
-        }
-      
-        if (detectedQR && detectedQR.content) {
+    function onDetect (detectedCodes) {
+        if (detectedCodes && detectedCodes.length) {
             error.value = null;
             result.value = true;
-            emitter.emit('detectedQR', detectedQR.content);
+            emitter.emit('detectedQR', detectedCodes[0].rawValue);
+        }
+    }
+
+    /**
+     * Dragged image error
+     * @param {Error} err
+     */
+    function onError (err) {
+        if (err.name === 'DropImageFetchError') {
+            error.value = t('common.qr.drag.error1');
+        } else if (err.name === 'DropImageDecodeError') {
+            error.value = t('common.qr.drag.error2');
+        } else {
+            error.value = t('common.qr.drag.error3');
         }
     }
 
@@ -42,13 +46,6 @@
         dragover.value = isDraggingOver;
     }
 
-    /**
-     * @param {Promise} promise 
-     */
-    function logErrors (promise) {
-        promise.catch((error) => {console.log(error)});
-    }
-
     function tryAgain() {
         result.value = null;
         error.value = null;
@@ -56,50 +53,42 @@
 </script>
 
 <template>
-    <div>
-        <span v-if="result && !error">
-            <p>
-                Successfully scanned image for QR
-            </p>           
-            <ui-button @click="tryAgain">
-                Scan another image
-            </ui-button>
-        </span>
-        <span v-else-if="!result && error">
-            <ui-alert
-                state="warning"
-                closable
-            >
-                {{ error }}
-            </ui-alert>           
-            <ui-button @click="tryAgain">
-                Scan another image
-            </ui-button>
-        </span>
-        <span v-else>
-            <p>
+    <div class="space-y-3">
+        <template v-if="result && !error">
+            <p class="text-sm">{{ t('common.qr.drag.successPrompt') }}</p>
+            <Button variant="outline" @click="tryAgain">
+                {{ t('common.qr.drag.successBtn') }}
+            </Button>
+        </template>
+        <template v-else-if="!result && error">
+            <Alert variant="destructive">
+                <AlertDescription>{{ error }}</AlertDescription>
+            </Alert>
+            <Button variant="outline" @click="tryAgain">
+                {{ t('common.qr.drag.successBtn') }}
+            </Button>
+        </template>
+        <template v-else>
+            <p class="text-sm">
                 {{ t('common.qr.drag.title') }}
             </p>
 
-            <ui-card
-                v-shadow="5"
-                outlined
-                style="height: 100px; width: 200px; margin-left: 115px; border: 1px solid #C7088E;"
-            >
-                <qrcode-drop-zone
-                    @detect="onDetect"
-                    @dragover="onDragOver"
-                    @init="logErrors"
-                >
-                    <div
-                        class="drop-area"
-                        style="height: 100px; width: 200px; padding-top: 40px;"
-                        :class="{ 'dragover': dragover }"
+            <Card class="mx-auto w-[200px]">
+                <CardContent class="p-0">
+                    <qrcode-drop-zone
+                        @detect="onDetect"
+                        @dragover="onDragOver"
+                        @error="onError"
                     >
-                        DROP YOUR IMAGE HERE
-                    </div>
-                </qrcode-drop-zone>
-            </ui-card>
-        </span>
+                        <div
+                            class="flex h-[100px] w-[200px] items-center justify-center border-2 border-dashed border-primary text-center text-xs"
+                            :class="{ 'bg-accent': dragover }"
+                        >
+                            {{ t('common.qr.drag.prompt') }}
+                        </div>
+                    </qrcode-drop-zone>
+                </CardContent>
+            </Card>
+        </template>
     </div>
 </template>

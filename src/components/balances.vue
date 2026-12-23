@@ -1,177 +1,131 @@
 <script setup>
-    import { watchEffect, ref, computed, inject } from "vue";
+    import { Button } from "./ui/button";
+    import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./ui/table";
+    import { Card, CardContent } from "./ui/card";
+    import { Skeleton } from "./ui/skeleton";
+    import { Alert, AlertDescription } from "./ui/alert";
+    import { computed } from "vue";
     import { useI18n } from 'vue-i18n';
-    import getBlockchainAPI from "../lib/blockchains/blockchainFactory";
-    import RendererLogger from "../lib/RendererLogger";
 
-    const emitter = inject('emitter');
     const { t } = useI18n({ useScope: 'global' });
-    const logger = new RendererLogger();
 
     const props = defineProps({
-        account: {
-            type: Object,
-            required: true,
+        balances: {
+            type: Array,
+            required: false,
             default() {
-                return {}
+                return []
             }
         },
-        blockchain: {
-            type: Object,
-            required: true,
-            default() {
-                return {}
-            }
+        isConnected: {
+            type: Boolean,
+            required: false,
+            default: false
+        },
+        isConnecting: {
+            type: Boolean,
+            required: false,
+            default: false
         }
     });
 
-    let balances = ref();
-    let isConnected = ref();
-    let isConnecting = ref();
-    let tableData = ref();
+    const emit = defineEmits(['refresh']);
 
-    /**
-     * Fetch blockchain account balances
-     * @returns {Array}
-     */
-    async function fetchBalances(chain, name) {
-        if (!blockchain.value) {
-            return;
+    let tableData = computed(() => {
+        if (!props.balances || !props.balances.length) {
+            return null;
         }
-        isConnecting.value = true;
-        return blockchain.value.getBalances(name)
-            .then(result => {
-                isConnected.value = true;
-                isConnecting.value = false;
-                return result;
-            })
-            .catch(error => {
-                console.log(error);
-                isConnected.value = false;
-                isConnecting.value = false;
-            });
+
+        return {
+            data: props.balances.map(balance => {
+                return {
+                    balance: balance.balance.toLocaleString(
+                        undefined,
+                        { minimumFractionDigits: balance.precision }
+                    ),
+                    asset_name: balance.asset_name
+                }
+            }),
+            thead: [
+                {
+                    value: t('common.balances.asset_name'),
+                    sort: 'asc',
+                    columnId: 'asset_name'
+                },
+                {
+                    value: t('common.balances.balance'),
+                    columnId: 'balance'
+                },
+            ],
+            tbody: ['asset_name', 'balance'],
+        };
+    });
+
+    function refresh() {
+        emit('refresh', true);
+        window.electron.resetTimer();
     }
-
-    let selectedChain = computed(() => {
-        return props.account.chain;
-    });
-
-    let accountName = computed(() => {
-        return props.account.accountName;
-    });
-
-    /*
-    let accountID = computed(() => {
-        return props.account.accountID;
-    });
-    */
-    
-    let blockchain = computed(() => {
-        return props.blockchain;
-    });
-
-    /**
-     * On demand load the balances
-     */
-    async function loadBalances() {
-        if (
-            selectedChain.value !== '' &&
-            accountName.value !== '' &&
-            blockchain.value._config.identifier === selectedChain.value
-        ) {
-            tableData.value = null;
-            balances.value = await fetchBalances(selectedChain.value, accountName.value)
-        }
-    }
-
-    watchEffect(async () => {
-        if (
-            selectedChain.value && selectedChain.value !== '' &&
-            accountName.value && accountName.value !== ''  &&
-            blockchain.value._config.identifier === selectedChain.value
-        ) {
-            loadBalances();
-        }
-    });
-
-    watchEffect(() => {
-        if (balances.value && balances.value.length) {
-            tableData.value = {
-                data: balances.value.map(balance => {
-                    return {
-                        balance: balance.balance.toLocaleString(
-                            undefined,
-                            { minimumFractionDigits: balance.precision }
-                        ),
-
-                        asset_name: balance.asset_name
-                    }
-                }),
-                thead: [
-                    {
-                        value: 'Asset name',
-                        sort: 'asc',
-                        columnId: 'asset_name'
-                    },
-                    {
-                        value: 'Balance',
-                        columnId: 'balance'
-                    },
-                ],
-                tbody: ['asset_name', 'balance'],
-            };
-        }
-    });
 </script>
 
 <template>
-    <div style="padding:5px">
-        {{ t('common.balances_lbl') }}
-        <ui-button
-            v-if="isConnected || balances"
-            class="step_btn"
-            @click="loadBalances()"
-        >
-            {{ t('common.balances.refresh') }}
-        </ui-button>
-        <ui-button
-            v-else-if="!isConnected && !isConnecting"
-            class="step_btn"
-            @click="loadBalances()"
-        >
-            {{ t('common.balances.reconnect') }}
-        </ui-button>
+    <div class="space-y-2 p-2">
+        <div class="flex items-center justify-between">
+            <span class="text-sm font-medium">{{ t('common.balances_lbl') }}</span>
+            <Button
+                v-if="isConnected || (balances && balances.length)"
+                size="sm"
+                @click="refresh()"
+            >
+                {{ t('common.balances.refresh') }}
+            </Button>
+            <Button
+                v-else-if="!isConnected && !isConnecting"
+                size="sm"
+                variant="outline"
+                @click="refresh()"
+            >
+                {{ t('common.balances.reconnect') }}
+            </Button>
+        </div>
 
-        <ui-table
-            v-if="tableData"
-            v-shadow="1"
-            :data="tableData.data"
-            :thead="tableData.thead"
-            :tbody="tableData.tbody"
-            style="height: 180px;"
-        />
-        <ui-card
-            v-if="balances && !balances.length"
-            v-shadow="1"
-            outlined
-        >
-            {{ t('common.balances.empty') }}
-        </ui-card>
-        <ui-card
-            v-if="isConnecting"
-            v-shadow="1"
-            outlined
-            style="padding:5px; text-align: center;"
-        >
-            <ui-skeleton active />
-        </ui-card>
-        <ui-card
-            v-if="!isConnected && !isConnecting"
-            v-shadow="1"
-            outlined
-            style="padding:5px"
-        >
-            {{ t('common.balances.error') }}
-        </ui-card>
+        <Table v-if="tableData">
+            <TableHeader>
+                <TableRow>
+                    <TableHead
+                        v-for="header in tableData.thead"
+                        :key="header.columnId"
+                    >
+                        {{ header.value }}
+                    </TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                <TableRow
+                    v-for="(row, index) in tableData.data"
+                    :key="index"
+                >
+                    <TableCell
+                        v-for="key in tableData.tbody"
+                        :key="key"
+                    >
+                        {{ row[key] }}
+                    </TableCell>
+                </TableRow>
+            </TableBody>
+        </Table>
+
+        <Alert v-if="balances && !balances.length && !isConnecting && isConnected">
+            <AlertDescription>{{ t('common.balances.empty') }}</AlertDescription>
+        </Alert>
+
+        <Card v-if="isConnecting">
+            <CardContent class="p-3">
+                <Skeleton class="h-16 w-full" />
+            </CardContent>
+        </Card>
+
+        <Alert v-if="!isConnected && !isConnecting" variant="destructive">
+            <AlertDescription>{{ t('common.balances.error') }}</AlertDescription>
+        </Alert>
     </div>
 </template>

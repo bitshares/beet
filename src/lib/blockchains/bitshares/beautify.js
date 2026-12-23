@@ -943,7 +943,7 @@ export default async function beautify(
             (resAcc) => resAcc.id === opContents.issuer
         ).accountName;
         let assetToUpdate = assetResults.find(
-            (assRes) => assRes.id === opContents.new_options.short_backing_asset
+            (assRes) => assRes.id === opContents.asset_to_update
         );
 
         let _feeAsset = assetResults.find(
@@ -1223,10 +1223,10 @@ export default async function beautify(
             (resAcc) => resAcc.id === opContents.publisher
         ).accountName;
         let baseAsset = assetResults.find(
-            (assRes) => assRes.id === opContents.settle_price.base.asset_id
+            (assRes) => assRes.id === opContents.feed.settlement_price.base.asset_id
         ); // backing e.g. BTS
         let quoteAsset = assetResults.find(
-            (assRes) => assRes.id === opContents.settle_price.quote.asset_id
+            (assRes) => assRes.id === opContents.feed.settlement_price.quote.asset_id
         ); // same as asset_id
 
         let _feeAsset = assetResults.find(
@@ -1903,176 +1903,172 @@ export default async function beautify(
             },
             {
                 key: "block_interval",
-                params: { block_interval: opContents.block_interval },
+                params: { block_interval: opContents.new_parameters.block_interval },
             },
             {
                 key: "maintenance_interval",
                 params: {
-                    maintenance_interval: opContents.maintenance_interval,
+                    maintenance_interval: opContents.new_parameters.maintenance_interval,
                 },
             },
             {
                 key: "maintenance_skip_slots",
                 params: {
-                    maintenance_skip_slots: opContents.maintenance_skip_slots,
+                    maintenance_skip_slots: opContents.new_parameters.maintenance_skip_slots,
                 },
             },
             {
                 key: "committee_proposal_review_period",
                 params: {
                     committee_proposal_review_period:
-                        opContents.committee_proposal_review_period,
+                        opContents.new_parameters.committee_proposal_review_period,
                 },
             },
             {
                 key: "maximum_transaction_size",
                 params: {
                     maximum_transaction_size:
-                        opContents.maximum_transaction_size,
+                        opContents.new_parameters.maximum_transaction_size,
                 },
             },
             {
                 key: "maximum_block_size",
-                params: { maximum_block_size: opContents.maximum_block_size },
+                params: { maximum_block_size: opContents.new_parameters.maximum_block_size },
             },
             {
                 key: "maximum_time_until_expiration",
                 params: {
                     maximum_time_until_expiration:
-                        opContents.maximum_time_until_expiration,
+                        opContents.new_parameters.maximum_time_until_expiration,
                 },
             },
             {
                 key: "maximum_proposal_lifetime",
                 params: {
                     maximum_proposal_lifetime:
-                        opContents.maximum_proposal_lifetime,
+                        opContents.new_parameters.maximum_proposal_lifetime,
                 },
             },
             {
                 key: "maximum_asset_whitelist_authorities",
                 params: {
                     maximum_asset_whitelist_authorities:
-                        opContents.maximum_asset_whitelist_authorities,
+                        opContents.new_parameters.maximum_asset_whitelist_authorities,
                 },
             },
             {
                 key: "maximum_asset_feed_publishers",
                 params: {
                     maximum_asset_feed_publishers:
-                        opContents.maximum_asset_feed_publishers,
+                        opContents.new_parameters.maximum_asset_feed_publishers,
                 },
             },
             {
                 key: "maximum_witness_count",
                 params: {
-                    maximum_witness_count: opContents.maximum_witness_count,
+                    maximum_witness_count: opContents.new_parameters.maximum_witness_count,
                 },
             },
             {
                 key: "maximum_committee_count",
                 params: {
-                    maximum_committee_count: opContents.maximum_committee_count,
+                    maximum_committee_count: opContents.new_parameters.maximum_committee_count,
                 },
             },
             {
                 key: "maximum_authority_membership",
                 params: {
                     maximum_authority_membership:
-                        opContents.maximum_authority_membership,
+                        opContents.new_parameters.maximum_authority_membership,
                 },
             },
             {
                 key: "reserve_percent_of_fee",
                 params: {
-                    reserve_percent_of_fee: opContents.reserve_percent_of_fee,
+                    reserve_percent_of_fee: opContents.new_parameters.reserve_percent_of_fee,
                 },
             },
             {
                 key: "network_percent_of_fee",
                 params: {
-                    network_percent_of_fee: opContents.network_percent_of_fee,
+                    network_percent_of_fee: opContents.new_parameters.network_percent_of_fee,
                 },
             },
             {
                 key: "lifetime_referrer_percent_of_fee",
                 params: {
                     lifetime_referrer_percent_of_fee:
-                        opContents.lifetime_referrer_percent_of_fee,
+                        opContents.new_parameters.lifetime_referrer_percent_of_fee,
                 },
             },
             {
                 key: "cashback_vesting_period_seconds",
                 params: {
                     cashback_vesting_period_seconds:
-                        opContents.cashback_vesting_period_seconds,
+                        opContents.new_parameters.cashback_vesting_period_seconds,
                 },
             },
             {
                 key: "cashback_vesting_threshold",
                 params: {
                     cashback_vesting_threshold:
-                        opContents.cashback_vesting_threshold,
+                        opContents.new_parameters.cashback_vesting_threshold,
                 },
             },
             {
                 key: "count_non_member_votes",
                 params: {
-                    count_non_member_votes: opContents.count_non_member_votes,
+                    count_non_member_votes: opContents.new_parameters.count_non_member_votes,
                 },
             },
             {
                 key: "allow_non_member_whitelists",
                 params: {
                     allow_non_member_whitelists:
-                        opContents.allow_non_member_whitelists,
+                        opContents.new_parameters.allow_non_member_whitelists,
                 },
             },
             {
                 key: "witness_pay_per_block",
                 params: {
-                    witness_pay_per_block: opContents.witness_pay_per_block,
+                    witness_pay_per_block: opContents.new_parameters.witness_pay_per_block,
                 },
             },
             {
                 key: "worker_budget_per_day",
                 params: {
-                    worker_budget_per_day: opContents.worker_budget_per_day,
+                    worker_budget_per_day: opContents.new_parameters.worker_budget_per_day,
                 },
             },
             {
                 key: "max_predicate_opcode",
                 params: {
-                    max_predicate_opcode: opContents.max_predicate_opcode,
+                    max_predicate_opcode: opContents.new_parameters.max_predicate_opcode,
                 },
             },
             {
                 key: "fee_liquidation_threshold",
                 params: {
                     fee_liquidation_threshold:
-                        opContents.fee_liquidation_threshold,
+                        opContents.new_parameters.fee_liquidation_threshold,
                 },
             },
             {
                 key: "accounts_per_fee_scale",
                 params: {
-                    accounts_per_fee_scale: opContents.accounts_per_fee_scale,
+                    accounts_per_fee_scale: opContents.new_parameters.accounts_per_fee_scale,
                 },
             },
             {
                 key: "account_fee_scale_bitshifts",
                 params: {
                     account_fee_scale_bitshifts:
-                        opContents.account_fee_scale_bitshifts,
+                        opContents.new_parameters.account_fee_scale_bitshifts,
                 },
             },
             {
                 key: "max_authority_depth",
-                params: { max_authority_depth: opContents.max_authority_depth },
-            },
-            {
-                key: "extensions",
-                params: { extensions: JSON.stringify(opContents.extensions) },
+                params: { max_authority_depth: opContents.new_parameters.max_authority_depth },
             },
             {
                 key: "fee",
@@ -2334,7 +2330,7 @@ export default async function beautify(
             (resAcc) => resAcc.id === opContents.deposit_to_account
         ).accountName;
         let claimedAsset = assetResults.find(
-            (assRes) => assRes.id === opContents.amount.asset_id
+            (assRes) => assRes.id === opContents.total_claimed.asset_id
         );
 
         let _feeAsset = assetResults.find(
@@ -2362,11 +2358,11 @@ export default async function beautify(
                     key: "total_claimed",
                     params: {
                         total_claimed: formatAsset(
-                            opContents.amount.amount,
+                            opContents.total_claimed.amount,
                             claimedAsset.symbol,
                             claimedAsset.precision
                         ),
-                        asset_id: opContents.amount.asset_id,
+                        asset_id: opContents.total_claimed.asset_id,
                     },
                 },
                 {
@@ -2612,7 +2608,7 @@ export default async function beautify(
             (assRes) => assRes.id === opContents.additional_collateral.asset_id
         );
         let debtCovered = assetResults.find(
-            (assRes) => assRes.id === opContents.debtCovered.asset_id
+            (assRes) => assRes.id === opContents.debt_covered.asset_id
         );
 
         let _feeAsset = assetResults.find(
@@ -4130,7 +4126,7 @@ export default async function beautify(
     } else if (opType == 77) {
         // limit_order_update_operation
         let _sellerAccount = accountResults.find(
-            (resAcc) => resAcc.id === opContents.seller
+            (resAcc) => resAcc.id === opContents.account_id_type
         ).accountName;
 
         let _assetToSell = assetResults.find(
@@ -4156,10 +4152,10 @@ export default async function beautify(
                 key: "seller",
                 params: {
                     seller: _sellerAccount,
-                    sellerOP: opContents.seller,
+                    sellerOP: opContents.account_id_type,
                 },
             },
-            { key: "order", params: { order: opContents.order } },
+            { key: "order", params: { order: opContents.limit_order_id_type } },
         ];
 
         if (opContents.new_price) {
@@ -4193,15 +4189,6 @@ export default async function beautify(
             rowContents.push({
                 key: "on_fill",
                 params: { on_fill: JSON.stringify(opContents.on_fill) },
-            });
-        }
-
-        if (opContents.extensions) {
-            rowContents.push({
-                key: "extensions",
-                params: {
-                    extensions: JSON.stringify(opContents.extensions),
-                },
             });
         }
 

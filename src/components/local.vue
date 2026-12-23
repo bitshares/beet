@@ -1,17 +1,23 @@
 <script setup>
-    import { ref, computed, inject } from 'vue';
+    import { Button } from "../components/ui/button";
+    import { Card, CardContent } from "../components/ui/card";
+    import { Progress } from "../components/ui/progress";
+    import { useWalletStore } from "../stores/walletStore.js";
+    const walletStore = useWalletStore();
+    import { useAccountStore } from "../stores/accountStore.js";
+    const accountStore = useAccountStore();
+    import { useSettingsStore } from "../stores/settingsStore.js";
+    const settingsStore = useSettingsStore();
+    import { ref, computed, inject, watchEffect } from 'vue';
     import { useI18n } from 'vue-i18n';
-    import { ipcRenderer } from "electron";
     import { v4 as uuidv4 } from 'uuid';
-    import fs from 'fs';
 
     import AccountSelect from "./account-select";
     import Operations from "./blockchains/operations";
     import * as Actions from '../lib/Actions';
 
-    import { injectedCall, voteFor, transfer } from '../lib/apiUtils.js';
-    import getBlockchainAPI from "../lib/blockchains/blockchainFactory";
-    import store from '../store/index';
+    import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
+    import { requestApi } from "../lib/webHandlers.js";
 
     const { t } = useI18n({ useScope: 'global' });
     const emitter = inject('emitter');
@@ -35,12 +41,12 @@
     }
 
     let settingsRows = computed(() => { // last approved operation rows for this chain
-        if (!store.state.WalletStore.isUnlocked) {
+        if (!walletStore.isUnlocked) {
             return;
         }
 
-        let chain = store.getters['AccountStore/getChain']
-        let rememberedRows = store.getters['SettingsStore/getChainPermissions'](chain);
+        let chain = accountStore.getChain
+        let rememberedRows = settingsStore.getChainPermissions(chain);
         if (!rememberedRows || !rememberedRows.length) {
             return [];
         }
@@ -48,34 +54,48 @@
         return rememberedRows;
     });
 
-    let supportsLocal = computed(() => {
-        let chain = store.getters['AccountStore/getChain'];
-        return getBlockchainAPI(chain).supportsLocal();
+    let supportsLocal = ref(false);
+    watchEffect(async () => {
+        let chain = accountStore.getChain;
+        if (!chain) return;
+        try {
+            const response = await blockchainRequest({
+                methods: ["supportsLocal"],
+                chain: chain
+            });
+            supportsLocal.value = !!response.supportsLocal;
+        } catch (error) {
+            console.log(error);
+            supportsLocal.value = false;
+        }
     });
 
-    function setScope(newValue) {
+    async function setScope(newValue) {
         opPermissions.value = newValue;
         if (newValue === 'AllowAll') {
             selectedRows.value = true;
-            let chain = store.getters['AccountStore/getChain'];
-            let types = getBlockchainAPI(chain).getOperationTypes();
-            store.dispatch(
-                "SettingsStore/setChainPermissions",
-                {
-                    chain: chain,
-                    rows: types.map(type => type.id)
-                }
-            );
+            let chain = accountStore.getChain;
+            let types = [];
+            try {
+                const response = await blockchainRequest({
+                    methods: ["getOperationTypes"],
+                    chain: chain
+                });
+                types = response.getOperationTypes || [];
+            } catch (error) {
+                console.log(error);
+            }
+            settingsStore.setChainPermissions({
+                chain: chain,
+                rows: types.map(type => type.id)
+            });
         }
     }
 
     function onChange(a) {
-        fs.readFile(a[0].sourceFile.path, 'utf-8', async (err, data) => {
+        const file = a[0].sourceFile;
+        file.text().then(async (data) => {
             inProgress.value = true;
-            if (err) {
-                alert("An error ocurred reading the file :" + err.message);
-                return;
-            }
 
             let request;
             try {
@@ -100,10 +120,10 @@
             }
 
             let requestedChain = request.payload.chain;
-            let chain = store.getters['AccountStore/getChain'];
+            let chain = accountStore.getChain;
             if (!requestedChain || chain !== requestedChain) {
                 console.log("Incoming uploaded request for wrong chain");
-                ipcRenderer.send("notify", t("common.local.promptFailure"));
+                window.electron.notify(t("common.local.promptFailure"));
                 inProgress.value = false;
                 return;
             }
@@ -126,19 +146,8 @@
                 payload: request.payload
             };
 
-            let blockchain;
-            if (blockchainActions.includes(apiobj.type)) {
-                try {
-                    blockchain = await getBlockchainAPI(chain);
-                } catch (error) {
-                    console.log(error);
-                    inProgress.value = false;
-                    return;
-                }
-            }
-
-            if (!blockchain) {
-                console.log('no blockchain')
+            if (!blockchainActions.includes(apiobj.type)) {
+                console.log('Unsupported request type rejected')
                 inProgress.value = false;
                 return;
             }
@@ -150,16 +159,21 @@
             }
 
             if (apiobj.type === Actions.INJECTED_CALL) {
-                let tr;
+                let operations = [];
                 try {
-                    tr = blockchain._parseTransactionBuilder(request.payload.params);
+                    const parsed = await blockchainRequest({
+                        methods: ["getOperations"],
+                        chain: chain,
+                        params: request.payload.params
+                    });
+                    operations = parsed.getOperations || [];
                 } catch (error) {
                     console.log(error)
                 }
 
                 let authorizedUse = false;
-                for (let i = 0; i < tr.operations.length; i++) {
-                    let operation = tr.operations[i];
+                for (let i = 0; i < operations.length; i++) {
+                    let operation = operations[i];
                     if (settingsRows.value && settingsRows.value.includes(operation[0])) {
                         authorizedUse = true;
                         break;
@@ -174,7 +188,7 @@
                 console.log("Authorized use of local json upload")
             }
 
-            let account = store.getters['AccountStore/getCurrentSafeAccount']();
+            let account = accountStore.getCurrentSafeAccount();
             if (!account) {
                 console.log('No account')
                 inProgress.value = false;
@@ -183,13 +197,7 @@
 
             let status;
             try {
-                if (apiobj.type === Actions.INJECTED_CALL) {
-                    status = await injectedCall(apiobj, blockchain);
-                } else if (apiobj.type === Actions.VOTE_FOR) {
-                    status = await voteFor(apiobj, blockchain);
-                } else if (apiobj.type === Actions.TRANSFER) {
-                    status = await transfer(apiobj, blockchain);
-                }
+                status = await requestApi(apiobj);
             } catch (error) {
                 console.log(error || "No status")
                 inProgress.value = false;
@@ -202,8 +210,11 @@
                 return;
             }
 
-            ipcRenderer.send("notify", t("common.local.promptSuccess"));
+            window.electron.notify(t("common.local.promptSuccess"));
             inProgress.value = false;
+        }).catch((error) => {
+            inProgress.value = false;
+            alert("An error ocurred reading the file :" + error.message);
         });
     }
 
@@ -212,86 +223,70 @@
 <template>
     <div
         v-if="settingsRows"
-        class="bottom p-0"
+        class="flex flex-col items-center w-full p-4"
     >
-        <span v-if="supportsLocal">
-            <span>
+        <div class="w-full max-w-md space-y-3">
+            <template v-if="supportsLocal">
                 <AccountSelect />
-                <p
-                    v-if="!opPermissions"
-                    style="marginBottom:0px;"
-                >
-                    {{ t('common.local.label') }}
-                </p>
-                <ui-card
-                    v-if="!selectedRows"
-                    v-shadow="3"
-                    outlined
-                    style="marginTop: 5px;"
-                >
-                    <span v-if="!opPermissions">
-                        <p>
-                            {{ t('common.opPermissions.title.local') }}
-                        </p>
-                        <ui-button
-                            raised
-                            style="margin-right:5px; margin-bottom: 5px;"
-                            @click="setScope('Configure')"
-                        >
-                            {{ t('common.opPermissions.yes') }}
-                        </ui-button>
-                        <ui-button
-                            raised
-                            style="margin-right:5px; margin-bottom: 5px;"
-                            @click="setScope('AllowAll')"
-                        >
-                            {{ t('common.opPermissions.no') }}
-                        </ui-button>
-                    </span>
-                    <span v-else-if="opPermissions == 'Configure' && !selectedRows">
-                        <Operations />
-                    </span>
-                </ui-card>
-            </span>
 
-            
-            <span v-if="opPermissions && settingsRows && selectedRows">
-                <span v-if="!inProgress">
-                    <h3>{{ t('common.local.upload') }}</h3>
-                    <ui-file
-                        accept="application/json"
-                        @change="onChange($event)"
-                    />
-                </span>
-                <span v-else>
-                    <ui-spinner active />
-                    <h3>{{ t('common.local.progress') }}</h3>
-                </span>
-            </span>
+                <Card v-if="!selectedRows">
+                    <CardContent class="space-y-3 p-4">
+                        <template v-if="!opPermissions">
+                            <p class="text-sm">{{ t('common.opPermissions.title.local') }}</p>
+                            <div class="flex flex-wrap gap-2">
+                                <Button @click="setScope('Configure')">{{ t('common.opPermissions.yes') }}</Button>
+                                <Button variant="outline" @click="setScope('AllowAll')">{{ t('common.opPermissions.no') }}</Button>
+                            </div>
+                        </template>
+                        <template v-else-if="opPermissions == 'Configure' && !selectedRows">
+                            <Operations />
+                        </template>
+                    </CardContent>
+                </Card>
 
-            <br>
-            <ui-button
-                v-if="opPermissions && selectedRows"
-                style="margin-right:5px"
-                icon="arrow_back_ios"
-                @click="goBack"
-            >
-                {{ t('common.local.back') }}
-            </ui-button>
-            <router-link
-                :to="'/dashboard'"
-                replace
-            >
-                <ui-button
-                    outlined
-                    class="step_btn"
-                >
-                    {{ t('common.local.exit') }}
-                </ui-button>
-            </router-link>
-        </span>
-        <span v-else>
-            {{ t('common.local.notSupported') }}
-        </span>
+                <template v-if="opPermissions && settingsRows && selectedRows">
+                    <Card>
+                        <CardContent class="space-y-2 p-4">
+                            <template v-if="!inProgress">
+                                <h3 class="text-sm font-medium">{{ t('common.local.upload') }}</h3>
+                                <p class="text-xs text-muted-foreground">{{ t('common.local.desc') }}</p>
+                                <input
+                                    type="file"
+                                    accept="application/json"
+                                    class="flex w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                    @change="onChange($event)"
+                                >
+                            </template>
+                            <template v-else>
+                                <Progress indeterminate />
+                                <h3 class="text-sm font-medium">{{ t('common.local.progress') }}</h3>
+                            </template>
+                        </CardContent>
+                    </Card>
+                </template>
+
+                <div class="flex gap-2">
+                    <Button
+                        v-if="opPermissions && selectedRows"
+                        variant="outline"
+                        @click="goBack"
+                    >
+                        {{ t('common.local.back') }}
+                    </Button>
+                    <router-link
+                        to="/dashboard"
+                        replace
+                        class="flex-1"
+                    >
+                        <Button variant="outline" class="w-full">
+                            {{ t('common.local.exit') }}
+                        </Button>
+                    </router-link>
+                </div>
+            </template>
+            <p v-else class="text-sm text-muted-foreground">
+                {{ t('common.local.notSupported') }}
+            </p>
+        </div>
     </div>
 </template>

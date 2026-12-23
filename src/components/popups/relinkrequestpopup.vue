@@ -1,5 +1,6 @@
 <script setup>
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../ui/button";
+    import { Alert, AlertDescription } from "../ui/alert";
     import { onMounted, computed} from "vue";
     import { useI18n } from 'vue-i18n';
     import RendererLogger from "../../lib/RendererLogger";
@@ -45,8 +46,7 @@
     });
 
     function _clickedAllow() {
-        ipcRenderer.send(
-            "clickedAllow",
+        window.electron.clickedAllow(
             {
                 result: {
                     identityhash: props.request.payload.identityhash,
@@ -63,8 +63,7 @@
     }
 
     function _clickedDeny() {
-        ipcRenderer.send(
-            "clickedDeny",
+        window.electron.clickedDeny(
             {
                 result: {canceled: true},
                 request: {id: props.request.id}
@@ -76,42 +75,31 @@
 <template>
     <div
         v-if="props.request && props.accounts"
-        style="padding:5px"
+        class="space-y-3 p-2 text-left"
     >
-        <div v-tooltip="t('operations.relink.request_tooltip')">
+        <div v-tooltip="t('operations.relink.request_tooltip')" class="text-sm">
             {{ requestText }} &#10068;
         </div>
-        <br>
-        <ui-button
-            raised
-            style="margin-right:5px"
-            @click="_clickedAllow()"
-        >
-            {{ t('operations.link.accept_btn') }}
-        </ui-button>
-        <ui-button
-            raised
-            @click="_clickedDeny()"
-        >
-            {{ t('operations.link.reject_btn') }}
-        </ui-button>
+        <div class="flex gap-2">
+            <Button @click="_clickedAllow()">
+                {{ t('operations.link.accept_btn') }}
+            </Button>
+            <Button variant="outline" @click="_clickedDeny()">
+                {{ t('operations.link.reject_btn') }}
+            </Button>
+        </div>
     </div>
     <div
         v-else
-        style="padding:5px"
+        class="space-y-3 p-2 text-left"
     >
-        <ui-alert
-            v-if="!chainOperations"
-            state="error"
-        >
-            {{ t('operations.relink.error') }}
-        </ui-alert>
-        <br>
-        <ui-button
-            raised
-            @click="_clickedDeny()"
-        >
+        <Alert v-if="!chainOperations" variant="destructive">
+            <AlertDescription>
+                {{ t('operations.relink.error') }}
+            </AlertDescription>
+        </Alert>
+        <Button variant="outline" @click="_clickedDeny()">
             {{ t('operations.link.reject_btn') }}
-        </ui-button>
+        </Button>
     </div>
 </template>

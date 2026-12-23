@@ -1,7 +1,11 @@
-import {ipcRenderer} from 'electron';
-import store from '../store/index.js';
-import {getKey} from './SecureRemote.js';
-import getBlockchainAPI from "./blockchains/blockchainFactory.js";
+import { pinia } from '../stores/index.js';
+import { useWalletStore } from '../stores/walletStore.js';
+import { useAccountStore } from '../stores/accountStore.js';
+import { useOriginStore } from '../stores/originStore.js';
+
+const walletStore = () => useWalletStore(pinia);
+const accountStore = () => useAccountStore(pinia);
+const originStore = () => useOriginStore(pinia);
 
 /*
  * @param {String} method
@@ -31,25 +35,22 @@ export async function linkRequest(request) {
     return new Promise(async (resolve, reject) => {
         let linkReq = {appName: request.appName, origin: request.origin, chain: request.chain};
 
-        store.dispatch(
-          "WalletStore/notifyUser",
-          {notify: "request", message: window.t("common.link_alert", linkReq)}
+        walletStore().notifyUser({notify: "request", message: window.t("common.link_alert", linkReq)}
         );
 
-        let accounts =  store.getters['AccountStore/getSafeAccountList'];
+        let accounts =  accountStore().getSafeAccountList;
         if (!accounts) {
           return _promptFail("REQUEST_LINK", request.id, 'No accounts', reject);
         }
 
         let existingLinks = [];
         try {
-          existingLinks = store.getters['OriginStore/getExistingLinks'](linkReq);
+          existingLinks = originStore().getExistingLinks(linkReq);
         } catch (error) {
           return _promptFail("REQUEST_LINK", request.id, error, reject);
         }
 
-        ipcRenderer.send(
-          'createPopup',
+        window.electron.createPopup(
           {
             request: request,
             accounts: accounts,
@@ -57,12 +58,12 @@ export async function linkRequest(request) {
           }
         );
 
-        ipcRenderer.once(`popupApproved_${request.id}`, (event, result) => {
-            store.dispatch("AccountStore/selectAccount", result.result);
+        window.electron.popupApproved(request.id, (result) => {
+            accountStore().selectAccount(result.result);
             return resolve(result);
         })
 
-        ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+        window.electron.popupRejected(request.id, (result) => {
           return _promptFail("REQUEST_LINK", request.id, result, reject);
         })
     });
@@ -75,33 +76,30 @@ export async function linkRequest(request) {
  */
 export async function relinkRequest(request) {
   return new Promise(async (resolve, reject) => {
-    let shownBeetApp = store.getters['OriginStore/getBeetApp'](request);
+    let shownBeetApp = originStore().getBeetApp(request);
     if (!shownBeetApp) {
       return _promptFail("REQUEST_RELINK", request.id, 'No beetApp', reject);
     }
 
     let linkReq = {appName: request.appName, origin: request.origin, chain: request.chain};
 
-    store.dispatch(
-      "WalletStore/notifyUser",
-      {notify: "request", message: window.t("common.relink_alert", linkReq)}
+    walletStore().notifyUser({notify: "request", message: window.t("common.relink_alert", linkReq)}
     );
 
-    let account = store.getters['AccountStore/getSafeAccount'](JSON.parse(JSON.stringify(shownBeetApp)));
+    let account = accountStore().getSafeAccount(JSON.parse(JSON.stringify(shownBeetApp)));
 
-    ipcRenderer.send(
-      'createPopup',
+    window.electron.createPopup(
       {
         request: request,
         accounts: [account]
       }
     )
 
-    ipcRenderer.once(`popupApproved_${request.id}`, (event, result) => {
+    window.electron.popupApproved(request.id, (result) => {
         return resolve(result);
     })
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
         return _promptFail("REQUEST_RELINK", request.id, result, reject);
     })
   });
@@ -115,27 +113,26 @@ export async function relinkRequest(request) {
 export async function getAccount(request) {
   // identify request popup
   return new Promise(async (resolve, reject) => {
-    let shownBeetApp = store.getters['OriginStore/getBeetApp'](request);
+    let shownBeetApp = originStore().getBeetApp(request);
     if (!shownBeetApp) {
       return _promptFail("getAccount", request.id, 'No beetApp', reject);
     }
 
-    let account = store.getters['AccountStore/getSafeAccount'](JSON.parse(JSON.stringify(shownBeetApp)));
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.getAccount')});
+    let account = accountStore().getSafeAccount(JSON.parse(JSON.stringify(shownBeetApp)));
+    walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.getAccount')});
 
-    ipcRenderer.send(
-      'createPopup',
+    window.electron.createPopup(
       {
         request: request,
         accounts: [account]
       }
     )
 
-    ipcRenderer.once(`popupApproved_${request.id}`, (event, result) => {
+    window.electron.popupApproved(request.id, (result) => {
         return resolve(result);
     })
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
       return _promptFail("getAccount", request.id, request, reject);
     })
   });
@@ -151,6 +148,175 @@ export async function getAccount(request) {
  * @param {Object} receipt
  * @returns {Object}
  */
+const hexToString = (hex) => {
+    const bytes = new Uint8Array(hex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16)));
+    return new TextDecoder().decode(bytes);
+};
+
+const stringToHex = (str) => {
+    return Array.from(new TextEncoder().encode(str))
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('');
+};
+
+/*
+ * Resolve which stored key should sign a request.
+ * For BitShares, the chain is asked which of the available active/owner
+ * public keys are actually required (handles multi-key accounts).
+ * @param {Object} request
+ * @returns {String} encrypted key
+ */
+async function _resolveSigningKey(request) {
+    const chain = request.payload.chain;
+    const activeKey = request.payload.account_id
+        ? accountStore().getActiveKey(request)
+        : accountStore().getCurrentActiveKey();
+
+    if (!activeKey) {
+        return activeKey;
+    }
+
+    if (!['BTS', 'BTS_TEST'].includes(chain) || !request.payload.account_id) {
+        return activeKey;
+    }
+
+    const ownerKey = accountStore().getOwnerKey(request);
+    if (!ownerKey) {
+        return activeKey;
+    }
+
+    try {
+        const pubkeys = await window.electron.derivePubkeys({
+            encryptedKeys: { active: activeKey, owner: ownerKey },
+            chain
+        });
+        const available = Object.values(pubkeys).filter(Boolean);
+        if (!available.length) {
+            return activeKey;
+        }
+        const response = await window.electron.getRequiredSignatures({
+            chain,
+            operation: request.payload.params,
+            availableKeys: available
+        });
+        const required = (response && response.getRequiredSignatures) || [];
+        if (required.includes(pubkeys.owner)) {
+            return ownerKey;
+        }
+    } catch (error) {
+        console.log({ error, location: '_resolveSigningKey' });
+    }
+
+    return activeKey;
+}
+
+/*
+ * Re-encrypt incoming transfer memos and recalculate their fees before
+ * signing. Only runs for BitShares requests; returns the request unchanged
+ * on any parse/chain failure.
+ * @param {Object} request
+ * @returns {Object} request
+ */
+async function _preprocessMemoAndFees(request) {
+    const chain = request.payload.chain;
+    if (!['BTS', 'BTS_TEST'].includes(chain)) {
+        return request;
+    }
+    if (!request.payload.params || !request.payload.params[1]) {
+        return request;
+    }
+
+    let parsed;
+    try {
+        parsed = JSON.parse(request.payload.params[1]);
+    } catch (error) {
+        return request;
+    }
+
+    if (!parsed || !Array.isArray(parsed.operations) || !parsed.operations.length) {
+        return request;
+    }
+
+    let changed = false;
+    const operations = [];
+    for (const operation of parsed.operations) {
+        if (operation[0] !== 0 || !operation[1] || !operation[1].memo) {
+            operations.push(operation);
+            continue;
+        }
+
+        const memo = operation[1].memo;
+        const memoKey = accountStore().getPrivateMemoKey(operation[1].from, chain);
+        if (!memoKey || !memo.from || !memo.to || !memo.message) {
+            operations.push(operation);
+            continue;
+        }
+
+        let message;
+        try {
+            message = hexToString(memo.message);
+        } catch (error) {
+            operations.push(operation);
+            continue;
+        }
+
+        let memoObject;
+        try {
+            memoObject = await window.electron.decryptAndCreateMemo({
+                encryptedKey: memoKey,
+                chain,
+                from: memo.from,
+                to: memo.to,
+                nonce: memo.nonce ?? undefined,
+                message
+            });
+        } catch (error) {
+            console.log({ error, location: '_preprocessMemoAndFees.decryptAndCreateMemo' });
+        }
+
+        if (!memoObject) {
+            operations.push(operation);
+            continue;
+        }
+
+        let updatedOperation = [operation[0], {
+            ...operation[1],
+            memo: {
+                ...memoObject,
+                message: stringToHex(memoObject.message)
+            }
+        }];
+
+        try {
+            const feeResponse = await window.electron.calculateFee({
+                chain,
+                operation: updatedOperation
+            });
+            if (
+                feeResponse &&
+                feeResponse.calculateFee &&
+                feeResponse.calculateFee.operations &&
+                feeResponse.calculateFee.operations[0]
+            ) {
+                updatedOperation = feeResponse.calculateFee.operations[0];
+            }
+        } catch (error) {
+            console.log({ error, location: '_preprocessMemoAndFees.calculateFee' });
+        }
+
+        operations.push(updatedOperation);
+        changed = true;
+    }
+
+    if (!changed) {
+        return request;
+    }
+
+    const params = [...request.payload.params];
+    params[1] = JSON.stringify({ ...parsed, operations });
+    return { ...request, payload: { ...request.payload, params } };
+}
+
 async function _signOrBroadcast(
   blockchain,
   request,
@@ -164,7 +330,12 @@ async function _signOrBroadcast(
   let txType = request.payload.params[0] ?? "signAndBroadcast";
   if (txType == "broadcast") {
       try {
-        finalResult = await blockchain.broadcast(request.payload.params);
+        const broadcastResponse = await window.electron.blockchainRequest({
+            methods: ['broadcast'],
+            chain: request.payload.chain,
+            operation: request.payload.params
+        });
+        finalResult = broadcastResponse.broadcast;
       } catch (error) {
         console.log(error)
         return _promptFail(txType, request.id, error, reject);
@@ -175,49 +346,38 @@ async function _signOrBroadcast(
 
   let activeKey;
   try {
-    activeKey = request.payload.account_id
-                    ? store.getters['AccountStore/getActiveKey'](request)
-                    : store.getters['AccountStore/getCurrentActiveKey']();
+    activeKey = await _resolveSigningKey(request);
   } catch (error) {
     console.log(error)
     return _promptFail(txType + '.getActiveKey', request.id, error, reject);
   }
 
-  let signingKey;
+  let signResponse;
   try {
-    signingKey = await getKey(activeKey);
+    signResponse = await window.electron.decryptAndSign({
+        encryptedKey: activeKey,
+        chain: request.payload.chain,
+        operation: request.payload.params,
+        broadcast: txType !== 'sign'
+    });
   } catch (error) {
     console.log(error)
-    return _promptFail(txType + '.getKey', request.id, {error: error, key: activeKey, req: request}, reject);
-  }
-
-  let transaction;
-  try {
-    transaction = await blockchain.sign(request.payload.params, signingKey);
-  } catch (error) {
-    console.log(error)
-    return _promptFail(txType + '.blockchain.sign', request.id, error, reject);
+    return _promptFail(txType + '.decryptAndSign', request.id, error, reject);
   }
 
   if (txType == "sign") {
-      finalResult = transaction.toObject();
+      finalResult = signResponse.signed;
       notifyTXT = window.t('common.apiUtils.sign');
   } else if (txType == "signAndBroadcast") {
-      try {
-        finalResult = await blockchain.broadcast(transaction);
-      } catch (error) {
-        console.log(error)
-        return _promptFail(txType + ".broadcast", request.id, error, reject);
-      }
+      finalResult = signResponse.result;
       notifyTXT = window.t('common.apiUtils.signAndBroadcast');
   }
 
-  store.dispatch("WalletStore/notifyUser", {notify: "request", message: notifyTXT});
+  walletStore().notifyUser({notify: "request", message: notifyTXT});
 
   if (receipt) {
     try {
-        ipcRenderer.send(
-            'createReceipt',
+        window.electron.createReceipt(
             {
                 request: request,
                 result: finalResult,
@@ -242,7 +402,7 @@ async function _signOrBroadcast(
 export async function requestSignature(request, blockchain) {
   // transaction request popup
   return new Promise(async (resolve, reject) => {
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: `Signature request type: ${request.params[0]}`});
+    walletStore().notifyUser({notify: "request", message: `Signature request type: ${request.params[0]}`});
 
     if (!request || !request.payload) {
       return _promptFail("requestSignature", 'requestSignature', request, reject);
@@ -250,7 +410,12 @@ export async function requestSignature(request, blockchain) {
 
     let visualizedParams;
     try {
-        visualizedParams = await blockchain.visualize(request.payload.params);
+        const visualized = await window.electron.blockchainRequest({
+            methods: ['visualize'],
+            chain: request.payload.chain,
+            thing: request.payload.params
+        });
+        visualizedParams = visualized.visualize;
     } catch (error) {
         console.log(error);
         return _promptFail("requestSignature.visualizedParams", request.id, request, reject);
@@ -258,14 +423,18 @@ export async function requestSignature(request, blockchain) {
 
     let visualizedAccount;
     try {
-        visualizedAccount = await blockchain.visualize(request.payload.account_id);
+        const visualizedAcc = await window.electron.blockchainRequest({
+            methods: ['visualize'],
+            chain: request.payload.chain,
+            thing: request.payload.account_id
+        });
+        visualizedAccount = visualizedAcc.visualize;
     } catch (error) {
         console.log(error);
         return _promptFail("requestSignature.visualizedAccount", request.id, request, reject);
     }
 
-    ipcRenderer.send(
-      'createPopup',
+    window.electron.createPopup(
       {
         request: request,
         visualizedAccount: visualizedAccount,
@@ -273,11 +442,11 @@ export async function requestSignature(request, blockchain) {
       }
     );
 
-    ipcRenderer.once(`popupApproved_${request.id}`, async (event, result) => {
+    window.electron.popupApproved(request.id, async (result) => {
       return _signOrBroadcast(blockchain, request, resolve, reject);
     });
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
       return _promptFail("requestSignature", request.id, request, reject);
     })
   });
@@ -301,7 +470,7 @@ export async function injectedCall(request, blockchain) {
     let blockedAccounts;
     let foundIDs = [];
 
-    if (blockchain._config.identifier === "BTS") {
+    if (request.payload.chain === "BTS") {
         // Decentralized warn list
         
         let stringifiedPayload = JSON.stringify(request.payload.params);
@@ -313,7 +482,11 @@ export async function injectedCall(request, blockchain) {
         if (foundIDs.length) {
             // Won't catch account names, only account IDs
             try {
-                blockedAccounts = await blockchain.getBlockedAccounts();
+                const blocked = await window.electron.blockchainRequest({
+                    methods: ['getBlockedAccounts'],
+                    chain: request.payload.chain
+                });
+                blockedAccounts = blocked.getBlockedAccounts;
             } catch (error) {
                 console.log(error);
             }
@@ -327,18 +500,27 @@ export async function injectedCall(request, blockchain) {
 
     let visualizedParams;
     try {
-        visualizedParams = await blockchain.visualize(request.payload.params);
+        const visualized = await window.electron.blockchainRequest({
+            methods: ['visualize'],
+            chain: request.payload.chain,
+            thing: request.payload.params
+        });
+        visualizedParams = visualized.visualize;
     } catch (error) {
         console.log(error);
         return _promptFail("injectedCall", request.id, request, reject);
     }
     
-    if (blockchain._config.identifier === "BTS") {
+    if (request.payload.chain === "BTS") {
         if (!isBlocked && visualizedParams) {
             // account names will have 1.2.x in parenthesis now - check again
             if (!blockedAccounts) {
                 try {
-                    blockedAccounts = await blockchain.getBlockedAccounts();
+                    const blocked = await window.electron.blockchainRequest({
+                        methods: ['getBlockedAccounts'],
+                        chain: request.payload.chain
+                    });
+                    blockedAccounts = blocked.getBlockedAccounts;
                 } catch (error) {
                     console.log(error);
                 }
@@ -358,17 +540,31 @@ export async function injectedCall(request, blockchain) {
         }
     }
 
-    let types = blockchain.getOperationTypes();
+    let types = [];
+    try {
+        const typesResponse = await window.electron.blockchainRequest({
+            methods: ['getOperationTypes'],
+            chain: request.payload.chain
+        });
+        types = typesResponse.getOperationTypes || [];
+    } catch (error) {
+        console.log(error);
+    }
     let fromField = types.find(type => type.method === request.type).from;
 
     let account;
     let visualizedAccount;
     if (!fromField || !fromField.length) {
-        account = store.getters['AccountStore/getCurrentSafeAccount']();
+        account = accountStore().getCurrentSafeAccount();
     } else {
         let visualizeContents = request.payload[fromField];
         try {
-            visualizedAccount = await blockchain.visualize(visualizeContents);
+            const visualizedAcc = await window.electron.blockchainRequest({
+                methods: ['visualize'],
+                chain: request.payload.chain,
+                thing: visualizeContents
+            });
+            visualizedAccount = visualizedAcc.visualize;
         } catch (error) {
             console.log(error);
             return _promptFail("injectedCall", request.id, request, reject);
@@ -391,23 +587,28 @@ export async function injectedCall(request, blockchain) {
     }
 
     if (
-        blockchain._config.identifier === "BTS" &&
+        request.payload.chain === "BTS" &&
         (!blockedAccounts || !blockedAccounts.length)
     ) {
         popupContents['serverError'] = true;
     }
 
     try {
-        ipcRenderer.send('createPopup', popupContents);
+        window.electron.createPopup( popupContents);
     } catch (error) {
         return _promptFail("injectedCall", request.id, request, reject);
     }
 
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.inject')});
+    walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.inject')});
 
-    ipcRenderer.once(`popupApproved_${request.id}`, async (event, args) => {
+    window.electron.popupApproved(request.id, async (args) => {
         let memoObject;
         let reference = request;
+        try {
+            reference = await _preprocessMemoAndFees(request);
+        } catch (error) {
+            console.log({ error, location: 'injectedCall._preprocessMemoAndFees' });
+        }
         if (request.payload.memo) {
             let from;
             let to;
@@ -423,13 +624,16 @@ export async function injectedCall(request, blockchain) {
             }
 
             try {
-                memoObject = blockchain._createMemoObject(
-                    from,
-                    to,
-                    request.payload.memo,
-                    request.payload.params.optionalNonce ?? undefined,
-                    request.payload.params.encryptMemo ?? undefined
-                );
+                const memoResponse = await window.electron.blockchainRequest({
+                    methods: ['legacyMemo'],
+                    chain: request.payload.chain,
+                    from: from,
+                    to: to,
+                    memo: request.payload.memo,
+                    optionalNonce: request.payload.params.optionalNonce ?? undefined,
+                    encryptMemo: request.payload.params.encryptMemo ?? undefined
+                });
+                memoObject = memoResponse.legacyMemo;
             } catch (error) {
                 console.log(error);
             }
@@ -451,7 +655,7 @@ export async function injectedCall(request, blockchain) {
         );
     })
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
       return _promptFail("injectedCall", request.id, request, reject);
     })
   });
@@ -470,7 +674,12 @@ export async function voteFor(request, blockchain) {
     payload.action = "vote";
     let mappedData;
     try {
-      mappedData = await blockchain.mapOperationData(payload);
+      const mapped = await window.electron.blockchainRequest({
+          methods: ['mapOperationData'],
+          chain: payload.chain,
+          payload: payload
+      });
+      mappedData = mapped.mapOperationData;
     } catch (error) {
       return _promptFail("voteFor", request.id, error, reject);
     }
@@ -489,28 +698,33 @@ export async function voteFor(request, blockchain) {
         rejectText: window.t("operations.vote.reject_btn")
     };
     payload.vote_id = mappedData.vote_id;
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.vote')});
+    walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.vote')});
 
-    ipcRenderer.send(
-      'createPopup',
+    window.electron.createPopup(
       {
         request: request,
         payload: payload
       }
     )
 
-    ipcRenderer.once(`popupApproved_${request.id}`, async (event, result) => {
+    window.electron.popupApproved(request.id, async (result) => {
 
-        let shownBeetApp = store.getters['OriginStore/getBeetApp'](request);
+        let shownBeetApp = originStore().getBeetApp(request);
         if (!shownBeetApp) {
           return _promptFail("getAccount", request.id, 'No beetApp', reject);
         }
 
-        let approvedAccount = store.getters['AccountStore/getSafeAccount'](JSON.parse(JSON.stringify(shownBeetApp)));
+        let approvedAccount = accountStore().getSafeAccount(JSON.parse(JSON.stringify(shownBeetApp)));
 
         let operation;
         try {
-          operation = await blockchain.getOperation(payload, approvedAccount);
+          const response = await window.electron.blockchainRequest({
+              methods: ['getOperation'],
+              chain: payload.chain,
+              payload: payload,
+              account: approvedAccount
+          });
+          operation = response.getOperation;
         } catch (error) {
           return _promptFail("voteFor.getOperation", request.id, error, reject);
         }
@@ -528,35 +742,28 @@ export async function voteFor(request, blockchain) {
           });
         }
 
-        let activeKey = store.getters['AccountStore/getActiveKey'](request);
+        let activeKey = accountStore().getActiveKey(request);
 
-        let signingKey;
+        let signResponse;
         try {
-          signingKey = await getKey(activeKey);
+          signResponse = await window.electron.decryptAndSign({
+              encryptedKey: activeKey,
+              chain: request.payload.chain,
+              operation: operation,
+              broadcast: true
+          });
         } catch (error) {
-          return _promptFail("voteFor.getKey", request.id, error, reject);
+          return _promptFail("voteFor.decryptAndSign", request.id, error, reject);
         }
 
-        let transaction;
-        try {
-          transaction = await blockchain.sign(operation, signingKey);
-        } catch (error) {
-          return _promptFail("voteFor.sign", request.id, error, reject);
-        }
-
-        let broadcastResult;
-        try {
-          broadcastResult = await blockchain.broadcast(transaction);
-        } catch (error) {
-          return _promptFail("voteFor.broadcast", request.id, error, reject);
-        }
+        let broadcastResult = signResponse.result;
 
         return !broadcastResult
           ? _promptFail("voteFor.broadcast", request.id, 'no broadcast', reject)
           : resolve({result: broadcastResult});
     })
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
       return _promptFail("voteFor", request.id, result, reject);
     })
   });
@@ -570,49 +777,47 @@ export async function voteFor(request, blockchain) {
 export async function signNFT(request, blockchain) {
     //signed NFT popup
     return new Promise(async (resolve, reject) => { 
-      let shownBeetApp = store.getters['OriginStore/getBeetApp'](request);
+      let shownBeetApp = originStore().getBeetApp(request);
       if (!shownBeetApp) {
         return _promptFail("REQUEST_RELINK", request.id, 'No beetApp', reject);
       }
   
-      let account = store.getters['AccountStore/getSafeAccount'](JSON.parse(JSON.stringify(shownBeetApp)));
-      store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.signNFT')});
+      let account = accountStore().getSafeAccount(JSON.parse(JSON.stringify(shownBeetApp)));
+      walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.signNFT')});
 
-      ipcRenderer.send(
-        'createPopup',
+      window.electron.createPopup(
         {
           request: request,
           accounts: [account]
         }
       );
   
-      ipcRenderer.once(`popupApproved_${request.id}`, async (event, result) => {
+      window.electron.popupApproved(request.id, async (result) => {
   
           let retrievedKey;
           try {
-            retrievedKey = store.getters['AccountStore/getSigningKey'](request);
+            retrievedKey = accountStore().getSigningKey(request);
           } catch (error) {
             return _promptFail("signNFT.getSigningKey", request.id, error, reject);
           }
   
-          let processedKey;
+          let response;
           try {
-            processedKey = await getKey(retrievedKey)
-          } catch (error) {
-            return _promptFail("signNFT.getKey", request.id, error, reject);
-          }
-  
-          let signedNFT;
-          try {
-              signedNFT = await blockchain.signNFT(processedKey, request.payload.params);
+              response = await window.electron.blockchainRequest({
+                  methods: ['signNFT'],
+                  chain: request.payload.chain,
+                  encryptedKey: retrievedKey,
+                  target: request.payload.params
+              });
           } catch (error) {
             return _promptFail("blockchain.signNFT", request.id, error, reject);
           }
+          const signedNFT = response.signNFT;
   
           return resolve({result: signedNFT});
       })
   
-      ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+      window.electron.popupRejected(request.id, (result) => {
         return _promptFail("signNFT.reject", request.id, result, reject);
       })
     });
@@ -626,36 +831,28 @@ export async function signNFT(request, blockchain) {
 export async function signMessage(request, blockchain) {
   //signed message popup
   return new Promise(async (resolve, reject) => {
-    let shownBeetApp = store.getters['OriginStore/getBeetApp'](request);
+    let shownBeetApp = originStore().getBeetApp(request);
     if (!shownBeetApp) {
       return _promptFail("REQUEST_RELINK", request.id, 'No beetApp', reject);
     }
 
-    let account = store.getters['AccountStore/getSafeAccount'](JSON.parse(JSON.stringify(shownBeetApp)));
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.signMessage')});
+    let account = accountStore().getSafeAccount(JSON.parse(JSON.stringify(shownBeetApp)));
+    walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.signMessage')});
 
-    ipcRenderer.send(
-      'createPopup',
+    window.electron.createPopup(
       {
         request: request,
         accounts: [account]
       }
     );
 
-    ipcRenderer.once(`popupApproved_${request.id}`, async (event, result) => {
+    window.electron.popupApproved(request.id, async (result) => {
 
         let retrievedKey;
         try {
-          retrievedKey = store.getters['AccountStore/getSigningKey'](request);
+          retrievedKey = accountStore().getSigningKey(request);
         } catch (error) {
           return _promptFail("signMessage.getSigningKey", request.id, error, reject);
-        }
-
-        let processedKey;
-        try {
-          processedKey = await getKey(retrievedKey)
-        } catch (error) {
-          return _promptFail("signMessage.getKey", request.id, error, reject);
         }
 
         let accountName;
@@ -665,21 +862,24 @@ export async function signMessage(request, blockchain) {
           return _promptFail("signMessage.accountName", request.id, error, reject);
         }
 
-        let signedMessage;
+        let response;
         try {
-            signedMessage = await blockchain.signMessage(
-                                processedKey,
-                                accountName,
-                                request.payload.params
-                            );
+            response = await window.electron.blockchainRequest({
+                methods: ['signMessage'],
+                chain: request.payload.chain,
+                encryptedKey: retrievedKey,
+                accountName: accountName,
+                messageText: request.payload.params
+            });
         } catch (error) {
           return _promptFail("blockchain.signMessage", request.id, error, reject);
         }
+        const signedMessage = response.signMessage;
 
         return resolve({result: signedMessage});
     })
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
       return _promptFail("signMessage.reject", request.id, result, reject);
     })
   });
@@ -693,21 +893,26 @@ export async function signMessage(request, blockchain) {
 export async function transfer(request, blockchain) {
   // transfer req popup
   return new Promise(async (resolve, reject) => {
-    let shownBeetApp = store.getters['OriginStore/getBeetApp'](request);
+    let shownBeetApp = originStore().getBeetApp(request);
     if (!shownBeetApp) {
       return _promptFail("transfer", request.id, 'No beetApp', reject);
     }
 
     let accountDetails;
     try {
-      accountDetails = store.getters['AccountStore/getSafeAccount'](JSON.parse(JSON.stringify(shownBeetApp)));
+      accountDetails = accountStore().getSafeAccount(JSON.parse(JSON.stringify(shownBeetApp)));
     } catch (error) {
       return _promptFail("transfer", request.id, 'getSafeAccount', reject);
     }
 
     let toSend;
     try {
-      toSend = await blockchain.format(request.payload.params.amount);
+      const formatted = await window.electron.blockchainRequest({
+          methods: ['format'],
+          chain: request.payload.chain,
+          amount: request.payload.params.amount
+      });
+      toSend = formatted.format;
     } catch (error) {
       console.log(error);
       return _promptFail("transfer", request.id, 'No toSend', reject);
@@ -718,10 +923,19 @@ export async function transfer(request, blockchain) {
     if (!targetAccount.includes("1.2.")) {
         let targetAccountContents;
         try {
-            targetAccountContents = await this.getAccount(targetAccount);
+            const response = await window.electron.blockchainRequest({
+                methods: ['getAccount'],
+                chain: request.payload.chain,
+                accountName: targetAccount
+            });
+            targetAccountContents = response.getAccount;
         } catch (error) {
             console.log(error);
             return reject();
+        }
+
+        if (!targetAccountContents) {
+            return _promptFail("transfer.getAccount", request.id, 'Account not found', reject);
         }
 
         targetID = targetAccountContents.id;
@@ -731,59 +945,21 @@ export async function transfer(request, blockchain) {
 
     let blockedAccounts;
     try {
-        blockedAccounts = await blockchain.getBlockedAccounts();
+        const response = await window.electron.blockchainRequest({
+            methods: ['getBlockedAccounts'],
+            chain: request.payload.chain
+        });
+        blockedAccounts = response.getBlockedAccounts;
     } catch (error) {
         console.log(error);
     }
 
     let isBlocked = blockedAccounts.find(x => x === targetID) ? true : false;
 
-    /*
-    if (!request.payload.params.amount && request.payload.params.satoshis) {
-      popupContents.request.payload.params.amount = request.payload.params.satoshis;
-    }
 
-    if (blockchain.supportsFeeCalculation() && request.chain === "BTC") {
+    walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.transfer')});
 
-        let activeKey = store.getters['AccountStore/getActiveKey'](request);
-
-        let signingKey;
-        try {
-          signingKey = await getKey(activeKey);
-        } catch (error) {
-          return _promptFail("transfer.getKey", request.id, error, reject);
-        }
-
-        if (signingKey) {
-          let transferResult;
-          try {
-              transferResult = await blockchain.transfer(
-                  signingKey, // Can we do this without the key?
-                  accountDetails.accountName,
-                  request.params.to,
-                  {
-                      amount: request.params.amount.satoshis || request.params.amount.amount,
-                      asset_id: request.params.amount.asset_id
-                  },
-                  request.params.memo,
-                  false // PREVENTS SENDING!
-              );
-          } catch (error) {
-              return _promptFail("transfer.falseTransfer", request.id, error, reject);
-          }
-
-          if (transferResult) {
-              popupContents['feeInSatoshis'] = transferResult.feeInSatoshis;
-              popupContents['toSendFee'] = blockchain.format(transferResult.feeInSatoshis);
-          }
-        }
-    }
-    */
-
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.transfer')});
-
-    ipcRenderer.send(
-      'createPopup',
+    window.electron.createPopup(
       {
         chain: accountDetails.chain,
         accountName: accountDetails.accountName,
@@ -795,45 +971,28 @@ export async function transfer(request, blockchain) {
       }
     );
 
-    ipcRenderer.once(`popupApproved_${request.id}`, async (event, result) => {
-      let activeKey = store.getters['AccountStore/getActiveKey'](request);
-      let liveActiveKey;
-      try {
-        liveActiveKey = await getKey(activeKey);
-      } catch (error) {
-        return _promptFail("transfer.getKey", request.id, error, reject);
-      }
-      
-      let memoInput;
-      if (request.payload.params.memo) {
-        let liveMemoKey;
-        try {
-            liveMemoKey = await getKey(accountDetails.memoKey);
-        } catch (error) {
-            console.log(error);
-        }
-
-        memoInput = {
-            key: liveMemoKey,
-            memo: request.payload.params.memo
-        }
-      }
+    window.electron.popupApproved(request.id, async (result) => {
+      let activeKey = accountStore().getActiveKey(request);
 
       let transferResult;
       try {
-        transferResult = await blockchain.transfer(
-            liveActiveKey,
-            accountDetails.accountName,
-            request.payload.params.to,
-            {
+        const response = await window.electron.blockchainRequest({
+            methods: ['transfer'],
+            chain: request.payload.chain,
+            encryptedActiveKey: activeKey,
+            encryptedMemoKey: request.payload.params.memo ? accountDetails.memoKey : null,
+            memo: request.payload.params.memo ?? null,
+            from: accountDetails.accountName,
+            to: request.payload.params.to,
+            amount: {
                 amount: request.payload.params.amount.amount ||
                         request.payload.params.amount.satoshis,
                 asset_id: request.payload.params.amount.asset_id
             },
-            memoInput ?? undefined,
-            request.payload.params.optionalNonce ?? undefined,
-            request.payload.params.encryptMemo ?? undefined
-        );
+            optionalNonce: request.payload.params.optionalNonce,
+            encryptMemo: request.payload.params.encryptMemo
+        });
+        transferResult = response.transfer;
       } catch (error) {
         return _promptFail("blockchain.transfer", request.id, error, reject);
       }
@@ -842,16 +1001,15 @@ export async function transfer(request, blockchain) {
         return _promptFail("blockchain.transfer", request.id, 'No blockchain transfer result', reject);
       }
 
-      store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.transferComplete')});
+      walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.transferComplete')});
       return resolve({result: transferResult});
     })
 
-    ipcRenderer.once(`popupRejected_${request.id}`, (event, result) => {
+    window.electron.popupRejected(request.id, (result) => {
       return _promptFail("Transfer.reject", request.id, result, reject);
     })
   });
 }
-
 
 /*
  * Verify a signed message
@@ -860,11 +1018,14 @@ export async function transfer(request, blockchain) {
  */
 export async function messageVerification(request, blockchain) {
   return new Promise(async (resolve, reject) => {
-    store.dispatch("WalletStore/notifyUser", {notify: "request", message: window.t('common.apiUtils.msgVerify')});
-    blockchain
-    .verifyMessage(request)
-    .then(result => {
-        return resolve({result: result});
+    walletStore().notifyUser({notify: "request", message: window.t('common.apiUtils.msgVerify')});
+    window.electron.blockchainRequest({
+        methods: ['verifyMessage'],
+        chain: request.payload.chain,
+        signedMessage: request
+    })
+    .then(response => {
+        return resolve({result: response.verifyMessage});
     })
     .catch((error) => {
         return _promptFail("blockchain.verifyMessage", request.id, error, reject);

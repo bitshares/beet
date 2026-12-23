@@ -7,6 +7,11 @@ import Dashboard from "../components/dashboard";
 import Restore from "../components/restore";
 import AddAccount from "../components/add-account";
 import Dapps from "../components/dapps";
+import Web from "../components/web";
+import Settings from "../components/settings";
+import Nodes from "../components/nodes";
+import SignMessage from "../components/sign-message";
+import VerifyMessage from "../components/verify-message";
 import Backup from "../components/backup";
 import Totp from "../components/totp";
 import RawLink from "../components/raw-link";
@@ -34,6 +39,41 @@ const router = createRouter({
       path: '/dapps',
       components: {
         default: Dapps,
+        header: HeaderSmall
+      }
+    },
+    {
+      path: '/sign-message',
+      components: {
+        default: SignMessage,
+        header: HeaderSmall
+      }
+    },
+    {
+      path: '/verify-message',
+      components: {
+        default: VerifyMessage,
+        header: HeaderSmall
+      }
+    },
+    {
+      path: '/nodes',
+      components: {
+        default: Nodes,
+        header: HeaderSmall
+      }
+    },
+    {
+      path: '/settings',
+      components: {
+        default: Settings,
+        header: HeaderSmall
+      }
+    },
+    {
+      path: '/web',
+      components: {
+        default: Web,
         header: HeaderSmall
       }
     },

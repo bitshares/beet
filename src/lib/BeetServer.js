@@ -1,6 +1,16 @@
-import {
-    v4 as uuidv4
-} from "uuid";
+/**
+ * Local socket.io web server (runs in the Electron main process).
+ *
+ * The server keeps the original Beet/BeetJS protocol: authenticate,
+ * linkRequest, relinkRequest and api, with HOTP/AES payload protection.
+ *
+ * Anything that needs the wallet UI, the Vuex stores or blockchain access is
+ * delegated to the renderer (`src/lib/webHandlers.js`) over IPC. This keeps a
+ * single source of truth for wallet state and means the server can run with
+ * `contextIsolation`/`sandbox` enabled.
+ */
+
+import { v4 as uuidv4 } from "uuid";
 import * as OTPAuth from "otpauth";
 
 import sha256 from "crypto-js/sha256.js";
@@ -11,26 +21,48 @@ import * as ed from '@noble/ed25519';
 import https from 'node:https';
 import http from 'node:http';
 import { Server } from "socket.io";
+import { ipcMain } from 'electron';
+import { createHttpTerminator } from 'http-terminator';
 
-import {
-  linkRequest,
-  relinkRequest,
-  getAccount,
-  requestSignature,
-  injectedCall,
-  voteFor,
-  signMessage,
-  signNFT,
-  messageVerification,
-  transfer
-} from './apiUtils.js';
-import getBlockchainAPI from "./blockchains/blockchainFactory.js";
+import * as Actions from './Actions.js';
 
-import store from '../store/index.js';
-import * as Actions from './Actions';
-import BeetDB from './BeetDB.js';
-import RendererLogger from "./RendererLogger";
-const logger = new RendererLogger();
+const RENDERER_TIMEOUT = 300000; // 5 minutes, matches the wallet logout timer
+
+// Renderer requests are serialized: the response channels are static, so two
+// concurrent web requests would otherwise resolve each other's listeners.
+let rendererQueue = Promise.resolve();
+
+/**
+ * Send a request to the renderer and await its response.
+ * @param {Electron.WebContents} webContents
+ * @param {String} requestChannel
+ * @param {String} responseChannel
+ * @param {*} payload
+ * @returns {Promise<*>}
+ */
+function requestRenderer(webContents, requestChannel, responseChannel, payload) {
+    const run = () => new Promise((resolve, reject) => {
+        if (!webContents || webContents.isDestroyed()) {
+            return reject(new Error('No renderer available'));
+        }
+
+        const timer = setTimeout(() => {
+            ipcMain.removeAllListeners(responseChannel);
+            reject(new Error(`Renderer timeout on ${requestChannel}`));
+        }, RENDERER_TIMEOUT);
+
+        ipcMain.once(responseChannel, (event, response) => {
+            clearTimeout(timer);
+            resolve(response);
+        });
+
+        webContents.send(requestChannel, payload);
+    });
+
+    const result = rendererQueue.then(run, run);
+    rendererQueue = result.then(() => undefined, () => undefined);
+    return result;
+}
 
 /**
  * Create beet link
@@ -40,172 +72,28 @@ const logger = new RendererLogger();
 async function _establishLink(socket, target) {
     socket.isLinked = true;
     socket.identityhash = target.identityhash;
-    socket.account_id = target.app.account_id;
-    socket.chain = target.app.chain;
-    socket.next_hash = target.app.next_hash;
+    socket.account_id = target.account_id;
+    socket.chain = target.chain;
+    socket.next_hash = target.next_hash;
     socket.otp = new OTPAuth.HOTP({
         issuer: "Beet",
         label: "BeetAuth",
         algorithm: "SHA1",
         digits: 32,
         counter: 0,
-        secret: OTPAuth.Secret.fromHex(target.app.secret)
+        secret: OTPAuth.Secret.fromHex(target.secret)
     });
 }
-
-/**
- * Create beet link
- * @parameter {object} result
- * @returns {object}
- */
-function _getLinkResponse(result) {
-    if (!result.isLinked == true && !result.link == true) {
-      return {
-          id: result.id,
-          error: true,
-          payload: {
-              code: 6,
-              message: "Could not link to Beet"
-          }
-      };
-    }
-
-    let response = {
-        id: result.id,
-        error: false,
-        payload: {
-            authenticate: true,
-            link: true,
-            chain: result.app ? result.chain : result.identity.chain,
-            existing: result.existing,
-            identityhash: result.identityhash,
-            requested: {
-                account: {
-                    name: result.app
-                            ? result.app.account_name
-                            : result.identity.name,
-                    id: result.app
-                            ? result.app.account_id
-                            : result.identity.id
-                }
-            }
-        }
-    };
-
-    // todo: analyze why the account name is not set and treat the cause not the sympton
-    if (!response.payload.requested.account.name) {
-        response.payload.requested.account.name = store.state.AccountStore.accountlist.find(
-            x => x.accountID == response.payload.requested.account.id
-        ).accountName;
-    }
-
-    return response;
-}
-
-const rejectRequest = (req, error) => {
-  console.log(error)
-  return {
-      id: req.id,
-      result: {
-          isError: true,
-          error: error
-      }
-  };
-}
-
-/*
- * Show the link/relink modal
- * @returns {bool}
- */
-const linkHandler = async (req) => {
-    // todo: only forward fields that are actually used in handler
-    let userResponse;
-    try {
-      if (req.type == 'link') {
-        userResponse = await linkRequest(Object.assign(req, {}));
-      } else {
-        userResponse = await relinkRequest(Object.assign(req, {}));
-      }
-    } catch (error) {
-      return rejectRequest(req, 'User rejected request');
-    }
-
-    if (!userResponse || !userResponse.result) {
-      return rejectRequest(req, 'User rejected request');
-    }
-
-    let identityhash;
-    let app;
-    if (req.type == 'link') {
-        let hashContents = `${req.browser} ${req.origin} ${req.appName} ${userResponse.result.chain} ${userResponse.result.id}`;
-        try {
-          identityhash = sha256(hashContents).toString();
-        } catch (error) {
-          return rejectRequest(req, error);
-        }
-
-        let tempSecret;
-        try {
-            tempSecret = await ed.getSharedSecret(req.key, req.payload.pubkey);
-        } catch (error) {
-            return rejectRequest(req, error);
-        }
-        let secret = ed.utils.bytesToHex(tempSecret)
-
-        try {
-            app = await store.dispatch('OriginStore/addApp', {
-                appName: req.appName,
-                identityhash: identityhash,
-                origin: req.origin,
-                account_id: userResponse.result.id,
-                chain: userResponse.result.chain,
-                injectables: req.injectables ?? [],
-                secret: secret,
-                next_hash: req.payload.next_hash
-            });
-          } catch (error) {
-            return rejectRequest(req, error);
-          }
-    } else {
-        identityhash = userResponse.result.identityhash
-        app = store.getters['OriginStore/getBeetApp']({payload: {identityhash: identityhash}});
-    }
-
-    // todo: why copy content of request?
-    return Object.assign(req, {
-        isLinked: true, // todo: can this also be called link?
-        identityhash: identityhash,
-        app: app,
-        existing: false
-    });
-};
-
-/**
- * Apply appropriate auth fields to the user request payload
- *
- * @param {Object} req
- * @returns {Object}
- */
-const authHandler = function (req) {
-    if (!req.payload.identityhash) {
-      // Comms authed but app not linked
-      return Object.assign(req.payload, {authenticate: true, link: false});
-    }
-
-    let app = store.getters['OriginStore/getBeetApp'](req);
-    if (!app || (!req.payload.origin == app.origin && !req.payload.appName == app.appName)) {
-      // Reject authentication!
-      return Object.assign(req.payload, {authenticate: false, link: false});
-    }
-
-    return Object.assign(req.payload, {
-        authenticate: true,
-        link: true,
-        app: app
-    });
-};
 
 export default class BeetServer {
+
+    static httpSocket;
+    static httpsSocket;
+    static httpTerminator;
+    static httpsTerminator;
+    static webContents;
+    /** @type {function(): boolean} provided by background.js (seed present) */
+    static isUnlocked = () => false;
 
     /**
      * Responding to multiple API query types
@@ -213,301 +101,202 @@ export default class BeetServer {
      * @parameter {request} data
      */
     static async respondAPI(socket, data) {
-      let hash = await sha256('' + data.id).toString();
+        let hash = await sha256('' + data.id).toString();
 
-      if (!hash == socket.next_hash) {
-        socket.emit("api", {id: data.id, error: true, payload: {code: 2, message: "Unexpected request hash. Please relink then resubmit api request."}})
-        return;
-      }
-
-      var key = socket.otp.generate();
-
-      let decryptedValue;
-      try {
-        decryptedValue = aes.decrypt((data.payload).toString(), key).toString(ENC);
-      } catch (error) {
-        console.log(error);
-      }
-
-      if (!decryptedValue) {
-        socket.emit("api", {id: data.id, error: true, payload: {code: 3, message: "Could not decrypt message"}});
-        return;
-      }
-
-      let msg = JSON.parse(decryptedValue);
-      if (!Object.keys(Actions).map(key => Actions[key]).includes(msg.method)) {
-        console.log("Unauthorized use of injected operation");
-        socket.emit("api", {id: data.id, error: true, payload: {code: 3, message: "Request type not supported."}});
-        return;
-      }
-
-      socket.next_hash = msg.next_hash;
-      msg.origin = socket.origin;
-      msg.appName = socket.appName;
-      msg.identityhash = socket.identityhash;
-      msg.chain = socket.chain;
-      msg.account_id = socket.account_id;
-
-      let apiobj = {
-        client: socket.id,
-        id: data.id,
-        type: msg.method,
-        payload: msg
-      };
-
-      let blockchainActions = [
-        Actions.SIGN_MESSAGE,
-        Actions.SIGN_NFT,
-        Actions.VERIFY_MESSAGE,
-        Actions.TRANSFER,
-        Actions.VOTE_FOR,
-        Actions.INJECTED_CALL,
-        Actions.REQUEST_SIGNATURE
-      ];
-
-      let blockchain;
-      if (blockchainActions.includes(apiobj.type)) {
-        try {
-          blockchain = await getBlockchainAPI(apiobj.payload.chain);
-        } catch (error) {
-          console.log(error);
-          socket.emit("api", {id: data.id, error: true, payload: {code: 3, message: "Blockchain API failure"}});
-          return;
-        }
-      }
-
-      if (blockchain && blockchain.getOperationTypes().length) {
-        // Check injected operation types are allowed
-        let app = store.getters['OriginStore/getBeetApp'](apiobj);
-        if (!app || (!apiobj.payload.origin == app.origin && !apiobj.payload.appName == app.appName)) {
-            socket.emit("api", {id: data.id, error: true, payload: {code: 3, message: "Request format issue."}});
+        if (hash != socket.next_hash) {
+            socket.emit("api", { id: data.id, error: true, payload: { code: 2, message: "Unexpected request hash. Please relink then resubmit api request." } });
             return;
         }
-        
-        let authorizedUse = true;
-        if (app.injectables.length) {
-            // request.payload.params
-            let tr = blockchain._parseTransactionBuilder(msg.params);
-            for (let i = 0; i < tr.operations.length; i++) {
-                let operation = tr.operations[i];
-                if (!app.injectables.includes(operation[0])) {
-                    authorizedUse = false;
-                    break;
-                }
-            }
 
-            if (!authorizedUse) {
-                socket.emit("api", {id: data.id, error: true, payload: {code: 3, message: "Unauthorized blockchain operations detected."}});
-                return;
-            }
+        var key = socket.otp.generate();
+
+        let decryptedValue;
+        try {
+            decryptedValue = aes.decrypt((data.payload).toString(), key).toString(ENC);
+        } catch (error) {
+            console.log(error);
         }
-    }
 
-        store.dispatch('OriginStore/newRequest', {
-            identityhash: apiobj.payload.identityhash,
-            next_hash: apiobj.payload.next_hash
+        if (!decryptedValue) {
+            socket.emit("api", { id: data.id, error: true, payload: { code: 3, message: "Could not decrypt message" } });
+            return;
+        }
+
+        let msg;
+        try {
+            msg = JSON.parse(decryptedValue);
+        } catch (error) {
+            socket.emit("api", { id: data.id, error: true, payload: { code: 3, message: "Could not parse message" } });
+            return;
+        }
+
+        if (!Object.keys(Actions).map(key => Actions[key]).includes(msg.method)) {
+            console.log("Unauthorized use of injected operation");
+            socket.emit("api", { id: data.id, error: true, payload: { code: 3, message: "Request type not supported." } });
+            return;
+        }
+
+        socket.next_hash = msg.next_hash;
+        msg.origin = socket.origin;
+        msg.appName = socket.appName;
+        msg.identityhash = socket.identityhash;
+        msg.chain = socket.chain;
+        msg.account_id = socket.account_id;
+
+        let apiobj = {
+            client: socket.id,
+            id: data.id,
+            type: msg.method,
+            payload: msg
+        };
+
+        let outcome;
+        try {
+            outcome = await requestRenderer(
+                this.webContents,
+                'webApiRequest',
+                'webApiResponse',
+                apiobj
+            );
+        } catch (error) {
+            console.log(error);
+            socket.emit("api", { id: data.id, error: true, payload: { code: 4, message: "Negative user response" } });
+            return;
+        }
+
+        if (!outcome || !outcome.ok) {
+            socket.emit("api", {
+                id: data.id,
+                error: true,
+                payload: outcome && outcome.error
+                    ? outcome.error
+                    : { code: 7, message: "API request unsuccessful" }
+            });
+            return;
+        }
+
+        let status = outcome.status;
+        status.id = data.id;
+        socket.otp.counter = status.id;
+
+        let payload;
+        try {
+            payload = aes.encrypt(JSON.stringify(status.result), key).toString();
+        } catch (error) {
+            socket.emit("api", { id: data.id, error: true, payload: { code: 3, message: "Could not encrypt api response" } });
+            return;
+        }
+
+        socket.emit('api', {
+            id: status.id,
+            error: !!status.result.isError,
+            encrypted: true,
+            payload: payload
         });
-
-      let status;
-      try {
-        if (apiobj.type === Actions.GET_ACCOUNT) {
-          status = await getAccount(apiobj);
-        } else if (apiobj.type === Actions.REQUEST_SIGNATURE) {
-          status = await requestSignature(apiobj, blockchain);
-        } else if (apiobj.type === Actions.INJECTED_CALL) {
-          status = await injectedCall(apiobj, blockchain);
-        } else if (apiobj.type === Actions.VOTE_FOR) {
-          status = await voteFor(apiobj, blockchain);
-        } else if (apiobj.type === Actions.SIGN_MESSAGE) {
-          status = await signMessage(apiobj, blockchain);
-        } else if (apiobj.type === Actions.SIGN_NFT) {
-          status = await signNFT(apiobj, blockchain);
-        } else if (apiobj.type === Actions.VERIFY_MESSAGE) {
-          status = await messageVerification(apiobj, blockchain);
-        } else if (apiobj.type === Actions.TRANSFER) {
-          status = await transfer(apiobj, blockchain);
-        }
-      } catch (error) {
-        console.log(error || "No status")
-        logger.debug("incoming api req fail", error);
-        socket.emit("api", {id: data.id, error: true, payload: {code: 4, message: "Negative user response"}})
         return;
-      }
-
-      if (!status.result || status.result.isError || status.result.canceled) {
-        console.log("Issue occurred in approved prompt");
-        socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "API request unsuccessful"}});
-        return;
-      }
-
-      status.id = data.id;
-      socket.otp.counter = status.id;
-
-      let payload;
-      try {
-        payload = aes.encrypt(JSON.stringify(status.result), key).toString();
-      } catch (error) {
-        console.log(error);
-        socket.emit("api", {id: data.id, error: true, payload: {code: 3, message: "Could not encrypt api response"}});
-        return;
-      }
-
-      socket.emit(
-        'api',
-        {
-          id: status.id,
-          error: !!status.result.isError,
-          encrypted: true,
-          payload: payload
-        }
-      );
-      return;
     }
 
     /**
      * Handle user link/relink attempts
-     *
      * @parameter {string} linkType
      * @parameter {socket} socket
      * @parameter {request} data
      */
     static async respondLink(linkType, socket, data) {
+        if (linkType == "relink") {
+            socket.isLinked = false;
+        }
 
-      if (linkType == "relink") {
-        socket.isLinked = false;
-      }
+        let outcome;
+        try {
+            outcome = await requestRenderer(
+                this.webContents,
+                'webLinkRequest',
+                'webLinkResponse',
+                {
+                    request: {
+                        id: data.id,
+                        client: socket.id,
+                        payload: data.payload,
+                        chain: data.payload.chain,
+                        origin: socket.origin,
+                        appName: socket.appName,
+                        browser: socket.browser,
+                        key: socket.keypair ?? null,
+                        type: linkType
+                    }
+                }
+            );
+        } catch (error) {
+            console.log(error);
+            socket.emit("api", { id: data.id, error: true, payload: { code: 7, message: "API request unsuccessful" } });
+            return;
+        }
 
-      let status;
-      try {
-        status = await linkHandler({
-            id: data.id,
-            client: socket.id,
-            payload: data.payload,
-            chain: data.payload.chain,
-            origin: socket.origin,
-            appName: socket.appName,
-            browser: socket.browser,
-            key: socket.keypair ?? null,
-            type: linkType
-        });
-      } catch (error) {
-        console.log(error)
-        logger.debug("incoming relink req fail", error);
-        socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "API request unsuccessful"}});
+        if (!outcome || !outcome.ok) {
+            socket.emit("api", {
+                id: data.id,
+                error: true,
+                payload: outcome && outcome.error && outcome.error.payload
+                    ? outcome.error.payload
+                    : { code: 7, message: "API request unsuccessful" }
+            });
+            return;
+        }
+
+        if (outcome.socketData && outcome.socketData.identityhash) {
+            await _establishLink(socket, outcome.socketData);
+        }
+
+        socket.emit("link", outcome.response);
         return;
-      }
-
-      if (!status || status.result && status.result.isError) {
-        console.log("No linkhandler status");
-        socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "API request unsuccessful"}});
-        return;
-      }
-
-      if (status.isLinked == true) {
-          // link has successfully established
-          await _establishLink(socket, status);
-      }
-
-      socket.emit("link", _getLinkResponse(status));
-      return;
     }
 
     /**
      * Fetch/store SSL certs. Return HTTPS or HTTP instance.
      * @param {Number} httpsPort
      * @param {Number} httpPort
+     * @param {String|Buffer} key
+     * @param {String|Buffer} cert
      * @returns {Object} server instances
      */
-    static async _getServer(httpsPort, httpPort) {
-        return new Promise(async (resolve, reject) => {
-            const httpServer = http.createServer()
-                                    .listen(httpPort, () => {
-                                        console.log(`HTTP server listening on port: ${httpPort}`);
-                                    });
-
-            let db = BeetDB.ssl_data;
-            let ssl;
-            try {
-                ssl = await db.toArray();
-            } catch (error) {
-                console.log(error);                
-            }
-
-            if (ssl && ssl.length > 0) {
-                let httpsServer;
-                try {
-                    httpsServer = https.createServer({
-                                        key: ssl[0].key,
-                                        cert: ssl[0].cert,
-                                        rejectUnauthorized: false
-                                    })
-                                    .listen(httpsPort, () => {
-                                        console.log(`HTTPS server listening on port: ${httpsPort}`);
-                                    });
-                } catch (error) {
-                    console.log(error);
-                }
-
-                if (httpsServer) {
-                    return resolve({http: httpServer, https: httpsServer});
-                }
-            }
-
-            let key;
-            try {
-                key = await fetch('https://raw.githubusercontent.com/beetapp/beet-certs/master/beet.key')
-                            .then(res => res.text());
-            } catch (error) {
-                console.log(error);
-            }
-
-            let cert;
-            try {
-                cert = await fetch('https://raw.githubusercontent.com/beetapp/beet-certs/master/beet.cert')
-                             .then(res => res.text());
-            } catch (error) {
-                console.log(error);
-            }
-
-            if (!key || !cert) {
-                return resolve({http: httpServer});
-            }
-
-            db.toArray().then((res) => {
-                if (res.length == 0) {
-                    db.add({key: key, cert: cert});
-                } else {
-                    db.update(res[0].id, {key: key, cert: cert});
-                }
+    static async _getServer(httpsPort, httpPort, key, cert) {
+        const httpServer = http.createServer()
+            .listen(httpPort, () => {
+                console.log(`HTTP server listening on port: ${httpPort}`);
             });
 
+        if (key && cert) {
             let httpsServer;
             try {
                 httpsServer = https.createServer({
-                                    key: key,
-                                    cert: cert,
-                                    rejectUnauthorized: false
-                                })
-                                .listen(httpsPort, ()=>{
-                                    console.log(`HTTPS server listening on port: ${httpsPort}`);
-                                });
+                    key: key,
+                    cert: cert,
+                    rejectUnauthorized: false
+                }).listen(httpsPort, () => {
+                    console.log(`HTTPS server listening on port: ${httpsPort}`);
+                });
             } catch (error) {
                 console.log(error);
-                return resolve({http: httpServer});
-            } 
+            }
 
-            return resolve({http: httpServer, https: httpsServer});
-        });   
+            if (httpsServer) {
+                return { http: httpServer, https: httpsServer };
+            }
+        }
+
+        return { http: httpServer };
     }
 
     /**
-     * Use a http|https server to create a new socketio server instance 
-     * @param {Server} chosenServer 
+     * Use a http|https server to create a new socketio server instance
+     * @param {Server} chosenServer
+     * @returns {Server}
      */
     static async newSocket(chosenServer) {
         const io = new Server(
             chosenServer,
-            {cors: {origin: "*", methods: ["GET", "POST"]}}
+            { cors: { origin: "*", methods: ["GET", "POST"] } }
         );
 
         io.on("connection_error", (error) => {
@@ -516,84 +305,104 @@ export default class BeetServer {
         });
 
         io.on("connection", async (socket) => {
-          socket.isAuthenticated = false;
+            socket.isAuthenticated = false;
 
-          socket.on("ping", (data) => {
-            socket.emit("pong", chosenServer.cert ? 'HTTPS' : 'HTTP');
-          });
+            socket.on("ping", () => {
+                socket.emit("pong", chosenServer.cert ? 'HTTPS' : 'HTTP');
+            });
 
-          socket.on("connection_error", (error) => {
-            console.log(`socket connection_error: ${error}`)
-            socket.disconnect();
-          });
+            socket.on("connection_error", (error) => {
+                console.log(`socket connection_error: ${error}`);
+                socket.disconnect();
+            });
 
-          /*
-           * Wallet handshake with client.
-           */
-          socket.on("authenticate", async (data) => {
-            logger.debug("incoming authenticate request", data);
-            if (!store.state.WalletStore.isUnlocked) {
-              socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "Beet wallet authentication error."}});
-              return;
-            }
-           
-            let status;
-            try {
-              status = await authHandler({
-                id: data.id,
-                client: socket.id,
-                payload: data.payload
-              });
-            } catch (error) {
-              console.log(error)
-              logger.debug("incoming auth req fail", error);
-            }
-
-            status.id = data.id; // necessary or not?
-
-            if (!status.authenticate) {
-              socket.emit(
-                "api",
-                {
-                    id: status.id,
-                    error: true,
-                    payload: {
-                        code: 7,
-                        message: "Could not authenticate"
-                    }
+            /*
+             * Wallet handshake with client.
+             */
+            socket.on("authenticate", async (data) => {
+                if (!this.isUnlocked()) {
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 7, message: "Beet wallet authentication error." } });
+                    return;
                 }
-              );
-              socket.isAuthenticated = false;
-              return;
-            }
 
-            socket.isAuthenticated = true;
-            socket.origin = status.origin;
-            socket.appName = status.appName;
-            socket.browser = status.browser;
+                let status;
+                try {
+                    status = await requestRenderer(
+                        this.webContents,
+                        'webAuthRequest',
+                        'webAuthResponse',
+                        {
+                            id: data.id,
+                            client: socket.id,
+                            payload: data.payload
+                        }
+                    );
+                } catch (error) {
+                    console.log(error);
+                }
 
-            if (status.link == true) { 
-              await _establishLink(socket, status);
-              let linkResponse = _getLinkResponse(status);
-              console.log("Existing link");
-              socket.emit('authenticated', linkResponse);
-              return;
-            }
+                if (!status) {
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 7, message: "Beet wallet authentication error." } });
+                    return;
+                }
 
-            const privk = ed.utils.randomPrivateKey();
-            socket.keypair = privk;
+                status.id = data.id;
 
-            let pubk;
-            try {
-              pubk = await ed.getPublicKey(privk);
-            } catch (error) {
-              console.error(error);
-              return;
-            }
+                if (!status.authenticate) {
+                    socket.emit("api", {
+                        id: status.id,
+                        error: true,
+                        payload: { code: 7, message: "Could not authenticate" }
+                    });
+                    socket.isAuthenticated = false;
+                    return;
+                }
 
-            socket.emit(
-                'authenticated',
-                {
+                socket.isAuthenticated = true;
+                socket.origin = status.origin;
+                socket.appName = status.appName;
+                socket.browser = status.browser;
+
+                if (status.link == true) {
+                    await _establishLink(socket, {
+                        identityhash: status.app ? status.app.identityhash : undefined,
+                        account_id: status.app ? status.app.account_id : undefined,
+                        chain: status.app ? status.app.chain : undefined,
+                        next_hash: status.app ? status.app.next_hash : undefined,
+                        secret: status.app ? status.app.secret : undefined
+                    });
+                    socket.emit('authenticated', {
+                        id: status.id,
+                        error: false,
+                        payload: {
+                            authenticate: true,
+                            link: true,
+                            existing: true,
+                            identityhash: status.app ? status.app.identityhash : undefined,
+                            chain: status.app ? status.app.chain : undefined,
+                            requested: {
+                                account: {
+                                    name: status.app ? status.app.account_name : undefined,
+                                    id: status.app ? status.app.account_id : undefined
+                                }
+                            }
+                        }
+                    });
+                    return;
+                }
+
+                const privk = ed.utils.randomPrivateKey();
+                socket.keypair = privk;
+
+                let pubk;
+                try {
+                    pubk = await ed.getPublicKey(privk);
+                } catch (error) {
+                    console.error(error);
+                    return;
+                }
+
+                socket.emit('authenticated', {
                     id: status.id,
                     error: false,
                     payload: {
@@ -601,93 +410,144 @@ export default class BeetServer {
                         link: false,
                         pub_key: ed.utils.bytesToHex(pubk),
                     }
+                });
+            });
+
+            /*
+             * An authenticated client requests to link with Beet wallet.
+             */
+            socket.on("linkRequest", async (data) => {
+                if (!socket.isAuthenticated || !this.isUnlocked()) {
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 5, message: "Beet wallet authentication error." } });
+                    return;
                 }
-            )
-          });
+                try {
+                    await this.respondLink("link", socket, data);
+                } catch (error) {
+                    console.log(error);
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 7, message: "Link request unsuccessful." } });
+                }
+            });
 
-          /*
-           * An authenticated client requests to link with Beet wallet.
-           */
-          socket.on("linkRequest", async (data) => {
-            if (!socket.isAuthenticated || !store.state.WalletStore.isUnlocked) {
-              logger.debug("Rejected link: locked wallet");
-              socket.emit("api", {id: data.id, error: true, payload: {code: 5, message: "Beet wallet authentication error."}});
-              return;
-            }
-            logger.debug("processing link");
-            try {
-              await this.respondLink("link", socket, data);
-            } catch (error) {
-              console.log(error);
-              if (socket) {
-                socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "Link request unsuccessful."}});
-              }
-            }
-          });
+            /*
+             * An authenticated client requests to relink with Beet wallet.
+             */
+            socket.on("relinkRequest", async (data) => {
+                if (!socket.isAuthenticated || !this.isUnlocked()) {
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 5, message: "Beet wallet authentication error." } });
+                    return;
+                }
+                try {
+                    await this.respondLink("relink", socket, data);
+                } catch (error) {
+                    console.log(error);
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 7, message: "Relink request unsuccessful." } });
+                }
+            });
 
-          /*
-           * An authenticated client requests to relink with Beet wallet.
-           */
-          socket.on("relinkRequest", async (data) => {
-            if (!socket.isAuthenticated || !store.state.WalletStore.isUnlocked) {
-              socket.emit("api", {id: data.id, error: true, payload: {code: 5, message: "Beet wallet authentication error."}});
-              return;
-            }
-            logger.debug("processing relink");
-            try {
-              await this.respondLink("relink", socket, data);
-            } catch (error) {
-              console.log(error);
-              if (socket) {
-                socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "Relink request unsuccessful."}});
-              }
-            }
-          });
+            /*
+             * An authenticated & linked client requests an api call.
+             */
+            socket.on("api", async (data) => {
+                if (!socket.isAuthenticated || !this.isUnlocked()) {
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 5, message: "Beet wallet authentication error." } });
+                    return;
+                }
 
-          /*
-           * An authenticated & linked client requests an api call.
-           */
-          socket.on("api", async (data) => {
-            if (!socket.isAuthenticated || !store.state.WalletStore.isUnlocked) {
-              socket.emit("api", {id: data.id, error: true, payload: {code: 5, message: "Beet wallet authentication error."}});
-              return;
-            }
+                if (!socket.isLinked) {
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 4, message: "This app is not yet linked. Link then try again." } });
+                    return;
+                }
 
-            if (!socket.isLinked) {
-              socket.emit("api", {id: data.id, error: true, payload: {code: 4, message: "This app is not yet linked. Link then try again."}})
-              return;
-            }
-
-            try {
-              await this.respondAPI(socket, data);
-            } catch (error) {
-              console.log(error);
-              if (socket) {
-                socket.emit("api", {id: data.id, error: true, payload: {code: 7, message: "API request unsuccessful."}});
-              }
-            }
-          });
-
+                try {
+                    await this.respondAPI(socket, data);
+                } catch (error) {
+                    console.log(error);
+                    socket.emit("api", { id: data.id, error: true, payload: { code: 7, message: "API request unsuccessful." } });
+                }
+            });
         });
+
+        return io;
     }
 
     /**
-     * @parameter {number} httpPort
-     * @parameter {number} httpsPort
+     * Start the HTTP/HTTPS socket server.
+     * @param {Number} httpsPort
+     * @param {Number} httpPort
+     * @param {String|Buffer} key
+     * @param {String|Buffer} cert
+     * @param {Electron.WebContents} webContents
      * @returns {BeetServer}
      */
-    static async initialize(httpPort, httpsPort) {
-        let servers = await this._getServer(60554, 60555);
-        
-        let httpsSocket;
-        if (servers.https) {
-            httpsSocket = await this.newSocket(servers.https);
+    static async initialize(
+        httpsPort = 60554,
+        httpPort = 60555,
+        key,
+        cert,
+        webContents,
+        isUnlocked
+    ) {
+        this.webContents = webContents;
+        if (typeof isUnlocked === 'function') {
+            this.isUnlocked = isUnlocked;
         }
 
-        let httpSocket;
-        if (servers.http) { 
-            httpSocket = await this.newSocket(servers.http);
+        const servers = await this._getServer(httpsPort, httpPort, key, cert);
+
+        if (servers.http) {
+            this.httpTerminator = createHttpTerminator({ server: servers.http });
+            this.httpSocket = await this.newSocket(servers.http);
         }
+
+        if (servers.https) {
+            this.httpsTerminator = createHttpTerminator({ server: servers.https });
+            this.httpsSocket = await this.newSocket(servers.https);
+        }
+
+        return {
+            http: !!this.httpSocket,
+            https: !!this.httpsSocket
+        };
     }
 
+    /**
+     * Gracefully stop the HTTP/HTTPS socket servers.
+     * @returns {Promise<String>}
+     */
+    static async close() {
+        if (this.httpTerminator) {
+            try {
+                await this.httpTerminator.terminate();
+            } catch (error) {
+                console.log(error);
+            }
+            this.httpTerminator = null;
+        }
+
+        if (this.httpSocket) {
+            this.httpSocket.close(() => {
+                console.log('Socket.IO HTTP server has been shut down');
+            });
+            this.httpSocket = null;
+        }
+
+        if (this.httpsTerminator) {
+            try {
+                await this.httpsTerminator.terminate();
+            } catch (error) {
+                console.log(error);
+            }
+            this.httpsTerminator = null;
+        }
+
+        if (this.httpsSocket) {
+            this.httpsSocket.close(() => {
+                console.log('Socket.IO HTTPS server has been shut down');
+            });
+            this.httpsSocket = null;
+        }
+
+        return "BeetServer has been shut down";
+    }
 }

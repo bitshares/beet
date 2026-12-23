@@ -1,25 +1,30 @@
 <script setup>
+    import { useOriginStore } from "../stores/originStore.js";
+    const originStore = useOriginStore();
+    import { useWalletStore } from "../stores/walletStore.js";
+    const walletStore = useWalletStore();
     import { ref, onMounted, computed } from 'vue';
-    import {ipcRenderer} from 'electron';
+
+    import { Button } from '../components/ui/button';
+    import { Input } from '../components/ui/input';
+    import { Select } from '../components/ui/select';
 
     import { useI18n } from 'vue-i18n';
     const { t } = useI18n({ useScope: 'global' });
-
-    import store from '../store/index';
     import router from '../router/index.js';
     import RendererLogger from "../lib/RendererLogger";
     const logger = new RendererLogger();
 
     let hasWallet = computed(() => {
-        return store.getters['WalletStore/getHasWallet'];
+        return walletStore.getHasWallet;
     })
 
     let walletlist = computed(() => {
-        return store.getters['WalletStore/getWalletList'];
+        return walletStore.getWalletList;
     })
 
     let walletOptions = computed(() => {
-        let wallets = store.getters['WalletStore/getWalletList'];
+        let wallets = walletStore.getWalletList;
 
         return wallets.map((wallet, i) => {
             return {label: wallet.name, value: i}
@@ -33,20 +38,20 @@
 
     onMounted(() => {
         logger.debug("Start screen mounted");
-        store.dispatch("WalletStore/loadWallets", {}).catch(() => {});
-        store.dispatch("OriginStore/loadApps");
+        walletStore.loadWallets({}).catch(() => {});
+        originStore.loadApps();
     });
 
     function unlockWallet() {
-        store
-            .dispatch("WalletStore/getWallet", {
+        walletStore
+            .getWallet({
                 wallet_id: walletlist.value[selectedWallet.value].id,
                 wallet_pass: walletpass.value,
                 legacy: legacy.value
             })
             .then(async () => {
                 try {
-                    await store.dispatch("WalletStore/confirmUnlock");
+                    await walletStore.confirmUnlock();
                 } catch (error) {
                     console.log(error);
                 }
@@ -54,9 +59,8 @@
                 router.replace("/dashboard");
             })
             .catch(() => {
-                passincorrect.value = "is-invalid";
-                ipcRenderer.send(
-                    "notify",
+                passincorrect.value = "invalid";
+                window.electron.notify(
                     t('common.start.invalid_password')
                 );
             });
@@ -64,109 +68,107 @@
 </script>
 
 <template>
-    <div class="bottom">
-        <div class="content">
-            <p
-                v-if="!hasWallet"
-                class="mt-3 mb-3 font-weight-normal"
-            >
-                <em>{{ t('common.no_wallet') }}</em>
+    <div class="flex flex-col items-center justify-center min-h-screen w-full p-6 text-center">
+        <div class="w-full max-w-sm space-y-4">
+            <template v-if="!hasWallet">
+                <p class="text-sm text-muted-foreground">
+                    <em>{{ t('common.no_wallet') }}</em>
+                </p>
+
+                <router-link
+                    to="/create"
+                    replace
+                    class="block"
+                >
+                    <Button class="w-full">
+                        {{ t('common.start_cta') }}
+                    </Button>
+                </router-link>
+
+                <p class="text-sm text-muted-foreground">
+                    <em>{{ t('common.restore_lbl') }}</em>
+                </p>
+
+                <router-link
+                    to="/restore"
+                    replace
+                    class="block"
+                >
+                    <Button variant="outline" class="w-full">
+                        {{ t('common.restore_cta') }}
+                    </Button>
+                </router-link>
+            </template>
+
+            <template v-else>
+                <div class="text-left">
+                    <label
+                        for="wallet-select"
+                        class="block text-sm font-medium mb-1"
+                    >
+                        {{ t('common.start.wallet_name') }}
+                    </label>
+                    <Select
+                        id="wallet-select"
+                        v-model="selectedWallet"
+                        :options="walletOptions"
+                        @change="passincorrect=''"
+                    />
+                </div>
+
+                <Input
+                    id="inputPassword"
+                    v-model="walletpass"
+                    type="password"
+                    :placeholder="t('common.password_placeholder')"
+                    :class="passincorrect ? 'border-red-500 focus-visible:ring-red-500' : ''"
+                    required
+                    @focus="passincorrect=''"
+                />
+
+                <label class="flex items-center gap-2 text-sm">
+                    <input
+                        v-model="legacy"
+                        type="checkbox"
+                        class="h-4 w-4 rounded border-input accent-primary"
+                    >
+                    Legacy account
+                </label>
+
+                <Button
+                    type="submit"
+                    class="w-full"
+                    @click="unlockWallet"
+                >
+                    {{ t('common.unlock_cta') }}
+                </Button>
+
+                <hr class="my-2 w-full border-border">
+
+                <router-link
+                    to="/create"
+                    replace
+                    class="block"
+                >
+                    <Button variant="outline" class="w-full">
+                        {{ t('common.create_cta') }}
+                    </Button>
+                </router-link>
+
+                <router-link
+                    to="/restore"
+                    replace
+                    class="block"
+                >
+                    <Button variant="outline" class="w-full">
+                        {{ t('common.restore_cta') }}
+                    </Button>
+                </router-link>
+            </template>
+
+            <p class="text-xs text-muted-foreground pt-2">
+                &copy; 2019-2023 BitShares
             </p>
-
-            <router-link
-                v-if="!hasWallet"
-                to="/create"
-                replace
-            >
-                <ui-button raised>
-                    {{ t('common.start_cta') }}
-                </ui-button>
-            </router-link>
-
-            <p
-                v-if="!hasWallet"
-                class="my-2 font-weight-normal"
-            >
-                <em>{{ t('common.restore_lbl') }}</em>
-            </p>
-
-            <router-link
-                v-if="!hasWallet"
-                to="/restore"
-                replace
-            >
-                <ui-button raised>
-                    {{ t('common.restore_cta') }}
-                </ui-button>
-            </router-link>
-            <section :dir="null">
-                <ui-select
-                    v-if="hasWallet"
-                    id="wallet-select"
-                    v-model="selectedWallet"
-                    style="width:100%"
-                    :options="walletOptions"
-                    full-bleed
-                    @change="passincorrect=''"
-                >
-                    {{ t('common.start.wallet_name') }}
-                </ui-select>
-            </section>
-            <input
-                v-if="hasWallet"
-                id="inputPassword"
-                v-model="walletpass"
-                style="width:97%; margin-top: 5px;"
-                type="password"
-                class="form-control mb-4 px-3"
-                :placeholder=" t('common.password_placeholder')"
-                required
-                :class="passincorrect"
-                @focus="passincorrect=''"
-            >
-            <ui-form-field>
-                <ui-checkbox v-model="legacy" />
-                <label>Legacy account</label>
-            </ui-form-field>
-            <br>
-            <ui-button
-                v-if="hasWallet"
-                type="submit"
-                raised
-                @click="unlockWallet"
-            >
-                {{ t('common.unlock_cta') }}
-            </ui-button>
-
-            <ui-divider class="divider" />
-
-            <router-link
-                v-if="hasWallet"
-                to="/create"
-                replace
-            >
-                <ui-button
-                    class="step_btn"
-                    raised
-                >
-                    {{ t('common.create_cta') }}
-                </ui-button>
-            </router-link>
-            <router-link
-                v-if="hasWallet"
-                to="/restore"
-                replace
-            >
-                <ui-button
-                    class="step_btn"
-                    raised
-                >
-                    {{ t('common.restore_cta') }}
-                </ui-button>
-            </router-link>
         </div>
-        <p class="mt-2 mb-2 small">
-            &copy; 2019-2023 BitShares
-        </p>
     </div>
 </template>

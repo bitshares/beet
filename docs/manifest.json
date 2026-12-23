@@ -1,0 +1,137 @@
+{
+  "sections": [
+    {
+      "titleKey": "docs.nav.home",
+      "items": [
+        {
+          "titleKey": "docs.nav.features",
+          "path": "features.md"
+        },
+        {
+          "titleKey": "docs.nav.security",
+          "path": "security.md"
+        },
+        {
+          "titleKey": "docs.nav.blockchains",
+          "path": "blockchains.md"
+        },
+        {
+          "titleKey": "docs.nav.signMessage",
+          "path": "sign-message.md"
+        },
+        {
+          "titleKey": "docs.nav.verifyMessage",
+          "path": "verify-message.md"
+        }
+      ]
+    },
+    {
+      "titleKey": "docs.nav.deeplinks",
+      "items": [
+        {
+          "titleKey": "docs.nav.deeplinksOverview",
+          "path": "deeplinks/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.totp",
+          "path": "deeplinks/totp/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.totpBts",
+          "path": "deeplinks/totp/bts.md"
+        },
+        {
+          "titleKey": "docs.nav.raw",
+          "path": "deeplinks/raw/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.rawBts",
+          "path": "deeplinks/raw/bts.md"
+        },
+        {
+          "titleKey": "docs.nav.qr",
+          "path": "deeplinks/qr/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.qrBts",
+          "path": "deeplinks/qr/bts.md"
+        },
+        {
+          "titleKey": "docs.nav.jsonFile",
+          "path": "deeplinks/json-file/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.jsonFileBts",
+          "path": "deeplinks/json-file/bts.md"
+        }
+      ]
+    },
+    {
+      "titleKey": "docs.nav.webServer",
+      "items": [
+        {
+          "titleKey": "docs.nav.webServerOverview",
+          "path": "web-server/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.webServerConnecting",
+          "path": "web-server/connecting.md"
+        },
+        {
+          "titleKey": "docs.nav.webServerLinking",
+          "path": "web-server/linking.md"
+        },
+        {
+          "titleKey": "docs.nav.webServerApi",
+          "path": "web-server/api-requests.md"
+        },
+        {
+          "titleKey": "docs.nav.webServerMethods",
+          "path": "web-server/methods.md"
+        },
+        {
+          "titleKey": "docs.nav.webServerInjection",
+          "path": "web-server/injection.md"
+        },
+        {
+          "titleKey": "docs.nav.webServerExamples",
+          "path": "web-server/examples.md"
+        }
+      ]
+    },
+    {
+      "titleKey": "docs.nav.chains",
+      "items": [
+        {
+          "titleKey": "docs.nav.chainBitshares",
+          "path": "chains/bitshares/overview.md"
+        },
+        {
+          "titleKey": "docs.nav.chainOperations",
+          "path": "chains/bitshares/operations.md"
+        },
+        {
+          "titleKey": "docs.nav.chainBitcoin",
+          "path": "chains/bitcoin/overview.md"
+        }
+      ]
+    },
+    {
+      "titleKey": "docs.nav.developerGuide",
+      "items": [
+        {
+          "titleKey": "docs.nav.developerGuide",
+          "path": "developer-guide.md"
+        },
+        {
+          "titleKey": "docs.nav.faq",
+          "path": "faq.md"
+        },
+        {
+          "titleKey": "docs.nav.troubleshooting",
+          "path": "troubleshooting.md"
+        }
+      ]
+    }
+  ]
+}

@@ -4,24 +4,10 @@ let _blockchains = {
         name: 'BitShares',
         chainId: '4018d7844c78f6a6c41c6a552b898022310fc5dec06da467ee7905a8dad512c8',
         nodeList: [
-            {
-                url: "wss://node.xbts.io/ws"
-            },
-             {
-                url: "wss://api.bitshares.dev/ws"
-            },
-            {
-                url: "wss://dex.iobanker.com/ws"
-            },
-            {
-                url: "wss://api.dex.trading/"
-            },
-            {
-                url: "wss://api.btslebin.com/ws"
-            },
-            {
-                url: "wss://btsws.roelandp.nl/ws"
-            }
+            { url: "wss://api.dex.trading/" },
+            { url: "wss://dex.iobanker.com/ws" },
+            { url: "wss://api.bitshares.dev/ws" },
+            { url: "wss://api.bts.mobi/ws" }
         ]
     },
     BTS_TEST: {
@@ -30,15 +16,7 @@ let _blockchains = {
         testnet: true,
         chainId: '39f5e2ede1f8bc1a3a54a7914414e3779e33193f1f5693510e73cb7a87617447',
         nodeList: [
-            {
-                url: "wss://testnet.xbts.io/ws"
-            },
-            {
-                url: "wss://testnet.dex.trading/"
-            //},
-            //{
-            //    url: "wss://eu.nodes.testnet.bitshares.ws/"
-            }
+            { url: "wss://testnet.dex.trading/" }
         ]
     },
     /*TUSC: {

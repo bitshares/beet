@@ -1,16 +1,19 @@
 <script setup>
+    import { useWalletStore } from "../stores/walletStore.js";
+    const walletStore = useWalletStore();
+    import { useAccountStore } from "../stores/accountStore.js";
+    const accountStore = useAccountStore();
     import { useI18n } from 'vue-i18n';
-    import { ipcRenderer } from "electron";
-    import store from '../store/index';
+
+    import { Button } from '../components/ui/button';
 
     const { t } = useI18n({ useScope: 'global' });
 
     async function downloadBackup() {
-        let walletName = store.getters['WalletStore/getWalletName'];
-        let accounts = JSON.stringify(store.getters['AccountStore/getAccountList'].slice());
+        let walletName = walletStore.getWalletName;
+        let accounts = JSON.stringify(accountStore.getAccountList.slice());
 
-        ipcRenderer.send(
-            "downloadBackup",
+        window.electron.downloadBackup(
             {
                 walletName: walletName,
                 accounts: accounts
@@ -20,46 +23,33 @@
 </script>
 
 <template>
-    <div
-        class="dapp-list mt-2"
-        style="text-align: center; margin-top: auto; margin-bottom: auto;"
-    >
-        <p>
-            <u>{{ t('common.backup_lbl') }}</u>
-        </p>
-        <ui-grid class="row px-4">
-            <ui-grid-cell
-                class="largeHeader"
-                columns="12"
+    <div class="flex flex-col items-center justify-center w-full p-6 text-center">
+        <div class="w-full max-w-sm space-y-4">
+            <p class="text-lg font-semibold underline">
+                {{ t('common.backup_lbl') }}
+            </p>
+
+            <p class="text-sm text-justify text-muted-foreground">
+                {{ t('common.backup_txt') }}
+            </p>
+
+            <Button
+                class="w-full"
+                type="button"
+                @click="downloadBackup"
             >
-                <p class="small text-justify">
-                    {{ t('common.backup_txt') }}
-                </p>
-            </ui-grid-cell>
-            <ui-grid-cell columns="3" />
-            <ui-grid-cell columns="6">
-                <ui-button
-                    class="step_btn"
-                    type="button"
-                    raised
-                    @click="downloadBackup"
-                >
-                    {{ t('common.backup_btn') }}
-                </ui-button><br>
-                <router-link
-                    :to="'/dashboard'"
-                    style="text-decoration: none;"
-                    replace
-                >
-                    <ui-button
-                        outlined
-                        class="step_btn"
-                    >
-                        Exit settings menu
-                    </ui-button>
-                </router-link>
-            </ui-grid-cell>
-            <ui-grid-cell columns="3" />
-        </ui-grid>
+                {{ t('common.backup_btn') }}
+            </Button>
+
+            <router-link
+                to="/dashboard"
+                replace
+                class="block"
+            >
+                <Button variant="outline" class="w-full">
+                    {{ t('common.settings.exit') }}
+                </Button>
+            </router-link>
+        </div>
     </div>
 </template>

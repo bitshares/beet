@@ -1,5 +1,8 @@
 <script setup>
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../ui/button";
+    import { Alert, AlertDescription } from "../ui/alert";
+    import { Card, CardContent } from "../ui/card";
+    import { Table, TableBody, TableRow, TableCell } from "../ui/table";
     import { onMounted, computed } from "vue";
     import { useI18n } from 'vue-i18n';
     import RendererLogger from "../../lib/RendererLogger";
@@ -132,8 +135,7 @@
     });
 
     function _clickedAllow() {
-        ipcRenderer.send(
-            "clickedAllow",
+        window.electron.clickedAllow(
             {
                 result: {success: true},
                 request: {id: props.request.id}
@@ -142,8 +144,7 @@
     }
 
     function _clickedDeny() {
-        ipcRenderer.send(
-            "clickedDeny",
+        window.electron.clickedDeny(
             {
                 result: {canceled: true},
                 request: {id: props.request.id}
@@ -152,62 +153,53 @@
     }
 </script>
 <template>
-    <div style="padding:5px">
-        <p>
+    <div class="space-y-3 p-2 text-left">
+        <p class="text-sm">
             {{ message }}
         </p>
-        <ui-list>
-            <ui-item key="Recipient">
-                <ui-item-text-content>
-                    {{ t("operations.transfer.to") }}: {{ to }} ({{ target }})
-                </ui-item-text-content>
-            </ui-item>
-            <ui-item key="Amount">
-                <ui-item-text-content>
-                    {{ t("operations.transfer.amount") }}: {{ toSend }} ({{ asset_id }})
-                </ui-item-text-content>
-            </ui-item>
-            <ui-item
-                v-if="memo"
-                key="Memo"
-            >
-                <ui-item-text-content>
-                    {{ t("operations.transfer.memo") }}: {{ memo }}
-                </ui-item-text-content>
-            </ui-item>
-            <ui-item
-                v-if="toSendFee"
-                key="Fee"
-            >
-                <ui-item-text-content>
-                    Fee: {{ toSendFee }}
-                </ui-item-text-content>
-            </ui-item>
-        </ui-list>
-        
-        <ui-alert
-            v-if="warning"
-            state="warning"
-        >
-            {{
-                warning === "serverError"
-                    ? t("operations.transfer.server_error")
-                    : t("operations.transfer.detected_scammer")
-            }}
-        </ui-alert>
 
-        <ui-button
-            raised
-            style="margin-right:5px"
-            @click="_clickedAllow()"
-        >
-            {{ t("operations.transfer.accept_btn") }}
-        </ui-button>
-        <ui-button
-            raised
-            @click="_clickedDeny()"
-        >
-            {{ t("operations.transfer.reject_btn") }}
-        </ui-button>
+        <Card>
+            <CardContent class="p-0">
+                <Table>
+                    <TableBody>
+                        <TableRow>
+                            <TableCell class="font-medium">{{ t("operations.transfer.to") }}</TableCell>
+                            <TableCell class="text-right">{{ to }} ({{ target }})</TableCell>
+                        </TableRow>
+                        <TableRow>
+                            <TableCell class="font-medium">{{ t("operations.transfer.amount") }}</TableCell>
+                            <TableCell class="text-right">{{ toSend }} ({{ asset_id }})</TableCell>
+                        </TableRow>
+                        <TableRow v-if="memo">
+                            <TableCell class="font-medium">{{ t("operations.transfer.memo") }}</TableCell>
+                            <TableCell class="text-right break-all">{{ memo }}</TableCell>
+                        </TableRow>
+                        <TableRow v-if="toSendFee">
+                            <TableCell class="font-medium">Fee</TableCell>
+                            <TableCell class="text-right">{{ toSendFee }}</TableCell>
+                        </TableRow>
+                    </TableBody>
+                </Table>
+            </CardContent>
+        </Card>
+
+        <Alert v-if="warning">
+            <AlertDescription>
+                {{
+                    warning === "serverError"
+                        ? t("operations.transfer.server_error")
+                        : t("operations.transfer.detected_scammer")
+                }}
+            </AlertDescription>
+        </Alert>
+
+        <div class="flex gap-2">
+            <Button @click="_clickedAllow()">
+                {{ t("operations.transfer.accept_btn") }}
+            </Button>
+            <Button variant="outline" @click="_clickedDeny()">
+                {{ t("operations.transfer.reject_btn") }}
+            </Button>
+        </div>
     </div>
 </template>

@@ -3,11 +3,11 @@
         "content": "Content"
     },
     "receipt": {
-        "id": "Transaction ID: { resultID }",
-        "block": "Block number: { resultBlockNum }",
-        "trxNum": "Transaction number: { resultTrxNum }",
-        "expiration": "Expiration: { resultExpiration }",
-        "signatures": "Signatures: { resultSignatures }"
+        "id": "Transaction ID: {resultID}",
+        "block": "Block number: {resultBlockNum}",
+        "trxNum": "Transaction number: {resultTrxNum}",
+        "expiration": "Expiration: {resultExpiration}",
+        "signatures": "Signatures: {resultSignatures}"
     },
     "link": {
         "title": "Account Link Request",
@@ -51,7 +51,7 @@
         "to": "Recipient",
         "amount": "Amount",
         "memo": "Memo",
-        "request": "App: '{appName}' from '{origin}' wants to initiate a transfer from { chain }:{ accountName }.",
+        "request": "App: '{appName}' from '{origin}' wants to initiate a transfer from {chain}:{accountName}.",
         "request_cta": "Do you want to execute it?",
         "accept_btn": "Sign & Broadcast",
         "reject_btn": "Ignore",
@@ -66,7 +66,7 @@
           "result": "The following raw signature was approved:"
         },
         "loading": "Loading transaction details from blockchain, please wait.",
-        "request": "App: '{appName}' from '{origin}' has submitted the following transaction for account { chain }:{ accountName }.",
+        "request": "App: '{appName}' from '{origin}' has submitted the following transaction for account {chain}:{accountName}.",
         "summary": "This transaction contains {numOps} operations, you can browse through them below.",
         "summary_single": "This transaction contains a single operation, you can browse through it below.",
         "request_cta": "Do you want to execute it?",
@@ -86,7 +86,7 @@
     "vote": {
         "title": "Vote Request",
         "result": "Vote result",
-        "request": "App: '{appName}' from '{origin}'  wants you to vote for the following {entity} with account { chain }:{ accountName }",
+        "request": "App: '{appName}' from '{origin}'  wants you to vote for the following {entity} with account {chain}:{accountName}",
         "request_cta": "",
         "accept_btn": "Approve",
         "reject_btn": "Ignore"
@@ -94,7 +94,7 @@
     "message": {
         "title": "Sign Message Request",
         "result": "Sign Message result",
-        "request": "App: '{appName}' from '{origin}' wants you to sign the following text with account { chain }:{ accountName }",
+        "request": "App: '{appName}' from '{origin}' wants you to sign the following text with account {chain}:{accountName}",
         "request_cta": "",
         "accept_btn": "Approve",
         "reject_btn": "Ignore"

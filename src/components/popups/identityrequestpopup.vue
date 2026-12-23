@@ -1,5 +1,5 @@
 <script setup>
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../ui/button";
     import { onMounted, computed } from "vue";
     import { useI18n } from 'vue-i18n';
     import RendererLogger from "../../lib/RendererLogger";
@@ -68,7 +68,7 @@
     });
 
     function _clickedAllow() {
-        ipcRenderer.send("clickedAllow", {
+        window.electron.clickedAllow( {
             result: {
                 name: accountName.value,
                 chain: chain.value,
@@ -79,8 +79,7 @@
     }
 
     function _clickedDeny() {
-        ipcRenderer.send(
-            "clickedDeny",
+        window.electron.clickedDeny(
             {
                 result: {canceled: true},
                 request: {id: props.request.id}
@@ -90,22 +89,17 @@
 </script>
 
 <template>
-    <div style="padding:5px">
-        <div v-tooltip="t('operations.identity.request_tooltip')">
+    <div class="space-y-3 p-2 text-left">
+        <div v-tooltip="t('operations.identity.request_tooltip')" class="text-sm">
             {{ requestText }} &#10068;
         </div>
-        <ui-button
-            raised
-            style="margin-right:5px"
-            @click="_clickedAllow()"
-        >
-            {{ t('operations.account_id.accept_btn') }}
-        </ui-button>
-        <ui-button
-            raised
-            @click="_clickedDeny()"
-        >
-            {{ t('operations.account_id.reject_btn') }}
-        </ui-button>
+        <div class="flex gap-2">
+            <Button @click="_clickedAllow()">
+                {{ t('operations.account_id.accept_btn') }}
+            </Button>
+            <Button variant="outline" @click="_clickedDeny()">
+                {{ t('operations.account_id.reject_btn') }}
+            </Button>
+        </div>
     </div>
 </template>

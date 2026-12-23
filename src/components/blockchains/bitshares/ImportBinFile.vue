@@ -1,10 +1,14 @@
 <script setup>
-    import {ref, onMounted, inject} from "vue";
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../../ui/button";
+    import { Input } from "../../ui/input";
+    import { Progress } from "../../ui/progress";
+    import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../../ui/table";
+    import {ref, onMounted, inject, watch} from "vue";
     import { useI18n } from 'vue-i18n';
 
-    import getBlockchainAPI from "../../../lib/blockchains/blockchainFactory";
-    import BTSWalletHandler from "../../../lib/blockchains/bitshares/BTSWalletHandler";
+    import { blockchainRequest } from "../../../lib/blockchainRequestHelper.js";
+    import { useAccountStore } from "../../../stores/accountStore.js";
+    const accountStore = useAccountStore();
     const emitter = inject('emitter');
     const { t } = useI18n({ useScope: 'global' });
 
@@ -29,6 +33,10 @@
     let bin_file_password = ref(null);
     let accounts = ref([]);
     let picked = ref([]);
+    let passError = ref(false);
+    let fileError = ref(false);
+
+    watch(bin_file_password, () => { passError.value = false; });
 
     // function to remove account from accounts given an account id
     function removeAccount(id) {
@@ -40,39 +48,66 @@
     }
 
     async function _decryptBackup() {
-        let loaderPromise = new Promise((resolve, reject) => {
-            inProgress.value = true;
-            let reader = new FileReader();
-            reader.onload = async evt => {
-                let wh = new BTSWalletHandler(evt.target.result);
-                let unlocked;
-                try {
-                    unlocked = await wh.unlock(bin_file_password.value);
-                } catch (e) {
-                    ipcRenderer.send("notify", t("common.error_text"));
-                    reject(e);
-                }
+        inProgress.value = true;
 
-                if (unlocked) {
-                    accounts.value = await wh.lookupAccounts();
-                    substep1.value = false;
-                    substep2.value = true;
-                    inProgress.value = false;
-                    resolve(null);
-                } else {
-                    inProgress.value = false;
-                    reject("Wallet could not be unlocked");
-                }
-            };
-            reader.readAsBinaryString(wallet_file.value);
-        });
-        return await loaderPromise;
+        let fileData;
+        try {
+            fileData = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (evt) => resolve(evt.target.result);
+                reader.onerror = reject;
+                reader.readAsBinaryString(wallet_file.value);
+            });
+        } catch (error) {
+            console.log(error);
+            inProgress.value = false;
+            fileError.value = true;
+            window.electron.notify(t("common.error_text"));
+            return;
+        }
+
+        let response;
+        try {
+            response = await blockchainRequest({
+                methods: ["decryptBackup"],
+                chain: props.chain,
+                fileData: fileData,
+                pass: bin_file_password.value
+            });
+        } catch (error) {
+            console.log(error);
+            inProgress.value = false;
+            passError.value = true;
+            bin_file_password.value = "";
+            window.electron.notify(t("common.error_text"));
+            return;
+        }
+
+        if (response && response.decryptBackup) {
+            accounts.value = response.decryptBackup;
+            substep1.value = false;
+            substep2.value = true;
+        } else {
+            passError.value = true;
+            bin_file_password.value = "";
+            window.electron.notify(t("common.error_text"));
+        }
+
+        inProgress.value = false;
     }
 
     function _getPickedAccounts() {
         let pickedAccounts = [];
+        let skipped = 0;
         for (let i in accounts.value) {
             let account = accounts.value[i];
+            const duplicate = accountStore.accountlist.find(
+                (x) => x.chain === props.chain && (x.accountName === account.name || x.accountID === account.name)
+            );
+            if (duplicate) {
+                skipped++;
+                continue;
+            }
             pickedAccounts.push({
                 account: {
                     accountName: account.name,
@@ -87,6 +122,10 @@
             });
         }
         
+        if (skipped > 0) {
+            window.electron.notify(t("common.account_already_added"));
+        }
+
         if (pickedAccounts && pickedAccounts.length) {
             console.log('importing accounts');
             emitter.emit('accounts_to_import', pickedAccounts);
@@ -107,178 +146,128 @@
 </script>
 
 <template>
-    <div id="step2">
+    <div id="step2" class="space-y-3">
         <template v-if="substep1 && inProgress">
-            <ui-progress indeterminate />
-            <br>
-            <figcaption>
+            <Progress indeterminate />
+            <p class="text-sm text-muted-foreground">
                 {{ t('common.import_bin_progress') }}
-            </figcaption>
+            </p>
         </template>
         <template v-else-if="substep1">
-            <p class="mb-2 font-weight-bold">
+            <p class="text-sm font-medium">
                 {{ t('common.import_bin_file') }}
             </p>
             <input
                 type="file"
-                class="form-control mb-3 small"
+                class="flex w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 @change="handleWalletSelect"
             >
-            <p class="mb-2 font-weight-bold">
+            <p class="text-sm font-medium">
                 {{ t('common.import_bin_pass') }}
             </p>
-            <input
+            <Input
                 v-model="bin_file_password"
                 type="password"
-                class="form-control mb-3 small"
-            >
-            <br>
-            <ui-button
-                v-if="wallet_file && bin_file_password"
-                outlined
-                class="step_btn"
-                @click="next"
-            >
-                {{ t('common.next_btn') }}
-            </ui-button>
-            <br>
-            <ui-button
-                outlined
-                class="step_btn"
-                @click="back"
-            >
-                {{ t('common.back_btn') }}
-            </ui-button>
+                :class="passError ? 'border-red-500 focus-visible:ring-red-500' : ''"
+            />
+            <div class="flex flex-wrap gap-2 pt-2">
+                <Button
+                    v-if="wallet_file && bin_file_password"
+                    variant="outline"
+                    @click="next"
+                >
+                    {{ t('common.next_btn') }}
+                </Button>
+                <Button variant="outline" @click="back">
+                    {{ t('common.back_btn') }}
+                </Button>
+            </div>
         </template>
+
         <template v-if="substep2">
-            <div class="import-accounts mt-3">
-                <table class="table small table-striped table-sm">
-                    <thead>
-                        <tr>
-                            <th
-                                rowspan="2"
-                                class="align-middle"
-                            >
-                                Account Name
-                            </th>
-                            <th
-                                rowspan="2"
-                                class="align-middle"
-                            >
-                                Active Authority
-                            </th>
-                            <th
-                                rowspan="2"
-                                class="align-middle"
-                            >
-                                Owner Authority
-                            </th>
-                            <th
-                                rowspan="2"
-                                class="align-middle"
-                            >
-                                Memo
-                            </th>
-                            <th
-                                rowspan="2"
-                                class="align-middle"
-                            >
-                                Import?
-                            </th>
-                        </tr>
-                        <tr>
-                            <th class="align-middle">
-                                Propose
-                            </th>
-                            <th class="align-middle">
-                                Remove?
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr
+            <div class="mt-3 overflow-x-auto">
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead rowspan="2" class="align-middle">{{ t('common.table.name') }}</TableHead>
+                            <TableHead rowspan="2" class="align-middle">{{ t('common.table.active') }}</TableHead>
+                            <TableHead rowspan="2" class="align-middle">{{ t('common.table.owner') }}</TableHead>
+                            <TableHead rowspan="2" class="align-middle">{{ t('common.table.memoKey') }}</TableHead>
+                            <TableHead rowspan="2" class="align-middle">Import?</TableHead>
+                        </TableRow>
+                        <TableRow>
+                            <TableHead class="align-middle">Propose</TableHead>
+                            <TableHead class="align-middle">Remove?</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        <TableRow
                             v-for="account in accounts"
                             :key="account.id"
-                            :class="{ disabledImport : !account.importable}"
+                            :class="{ 'opacity-50': !account.importable }"
                         >
-                            <td class="text-center align-middle">
+                            <TableCell class="text-center align-middle">
                                 {{ account.name }}<br>({{ account.id }})
-                            </td>
-                            <td class="text-center align-middle">
+                            </TableCell>
+                            <TableCell class="text-center align-middle">
                                 {{ account.active.canPropose ? 'Y' : 'N' }}
-                            </td>
-                            <td class="text-center align-middle">
+                            </TableCell>
+                            <TableCell class="text-center align-middle">
                                 {{ account.active.canTransact ? 'Y' : 'N' }}
-                            </td>
-                            <td class="text-center align-middle">
+                            </TableCell>
+                            <TableCell class="text-center align-middle">
                                 {{ account.owner.canPropose ? 'Y' : 'N' }}
-                            </td>
-                            <td class="text-center align-middle">
+                            </TableCell>
+                            <TableCell class="text-center align-middle">
                                 {{ account.owner.canTransact ? 'Y' : 'N' }}
-                            </td>
-                            <td class="text-center align-middle">
+                            </TableCell>
+                            <TableCell class="text-center align-middle">
                                 {{ account.memo.canSend ? 'Y' : 'N' }}
-                            </td>
-                            <td class="text-center align-middle">
-                                <ui-icon-button
+                            </TableCell>
+                            <TableCell class="text-center align-middle">
+                                <Button
                                     v-if="account.importable"
-                                    icon="clear"
-                                    outlined
-                                    class="step_btn"
+                                    variant="outline"
+                                    size="sm"
                                     @click="removeAccount(account.id)"
-                                />
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-
-                <ui-grid>
-                    <ui-grid-cell columns="12">
-                        <ui-button
-                            outlined
-                            class="step_btn"
-                            @click="back"
-                        >
-                            {{ t('common.back_btn') }}
-                        </ui-button>
-
-                        <ui-button
-                            v-if="substep1 && (!wallet_file || !bin_file_password)"
-                            disabled
-                            class="step_btn"
-                            type="submit"
-                        >
-                            {{ t('common.next_btn') }}
-                        </ui-button>
-                        
-                        <ui-button
-                            v-if="accounts && accounts.length || (substep1 && wallet_file && bin_file_password)"
-                            raised
-                            class="step_btn"
-                            type="submit"
-                            @click="next"
-                        >
-                            {{ t('common.next_btn') }}
-                        </ui-button>
-
-                        <ui-button
-                            v-if="substep2 && (!accounts || !accounts.length)"
-                            disabled
-                            class="step_btn"
-                            type="submit"
-                        >
-                            {{ t('common.next_btn') }}
-                        </ui-button>
-                    </ui-grid-cell>
-                </ui-grid>
+                                >
+                                    Remove
+                                </Button>
+                            </TableCell>
+                        </TableRow>
+                    </TableBody>
+                </Table>
             </div>
-            <!--<button-->
-            <!--v-if="picked.length>10"-->
-            <!--class="btn btn-lg btn-primary btn-block mt-3"-->
-            <!--@click="simpleStep3"-->
-            <!--&gt;-->
-            <!--{{ t('common.import_btn') }}-->
-            <!--</button>-->
+
+            <div class="flex flex-wrap gap-2 pt-2">
+                <Button variant="outline" @click="back">
+                    {{ t('common.back_btn') }}
+                </Button>
+
+                <Button
+                    v-if="substep1 && (!wallet_file || !bin_file_password)"
+                    disabled
+                    type="submit"
+                >
+                    {{ t('common.next_btn') }}
+                </Button>
+
+                <Button
+                    v-if="accounts && accounts.length || (substep1 && wallet_file && bin_file_password)"
+                    type="submit"
+                    @click="next"
+                >
+                    {{ t('common.next_btn') }}
+                </Button>
+
+                <Button
+                    v-if="substep2 && (!accounts || !accounts.length)"
+                    disabled
+                    type="submit"
+                >
+                    {{ t('common.next_btn') }}
+                </Button>
+            </div>
         </template>
     </div>
 </template>

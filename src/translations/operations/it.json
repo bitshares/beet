@@ -3,11 +3,11 @@
     "content": "Contenuto"
   },
   "receipt": {
-    "id": "ID transazione: { resultID }",
-    "block": "Numero di blocco: { resultBlockNum }",
-    "trxNum": "Numero di transazione: { resultTrxNum }",
-    "expiration": "Scadenza: { resultExpiration }",
-    "signatures": "Firme: { resultSignatures }"
+    "id": "ID transazione: {resultID}",
+    "block": "Numero di blocco: {resultBlockNum}",
+    "trxNum": "Numero di transazione: {resultTrxNum}",
+    "expiration": "Scadenza: {resultExpiration}",
+    "signatures": "Firme: {resultSignatures}"
   },
   "link": {
     "title": "Richiesta di collegamento all'account",
@@ -51,7 +51,7 @@
     "to": "Destinatario",
     "amount": "Quantità",
     "memo": "Promemoria",
-    "request": "App: '{appName}' da '{origin}' vuole avviare un trasferimento da { chain }:{ accountName }.",
+    "request": "App: '{appName}' da '{origin}' vuole avviare un trasferimento da {chain}:{accountName}.",
     "request_cta": "Vuoi eseguirlo?",
     "accept_btn": "Cartello",
     "reject_btn": "Ignorare",
@@ -66,7 +66,7 @@
       "result": "È stata approvata la seguente firma grezza:"
     },
     "loading": "Caricamento dei dettagli della transazione dalla blockchain, attendere.",
-    "request": "App: '{appName}' da '{origin}' ha inviato la seguente transazione per l'account { chain }:{ accountName }.",
+    "request": "App: '{appName}' da '{origin}' ha inviato la seguente transazione per l'account {chain}:{accountName}.",
     "summary": "Questa transazione contiene operazioni {numOps}, puoi sfogliarle di seguito.",
     "summary_single": "Questa transazione contiene una singola operazione, puoi sfogliarla di seguito.",
     "request_cta": "Vuoi eseguirlo?",
@@ -86,7 +86,7 @@
   "vote": {
     "title": "Richiesta di voto",
     "result": "Risultato della votazione",
-    "request": "App: '{appName}' di '{origin}' vuole che tu voti per la seguente {entity} con l'account { chain }:{ accountName }",
+    "request": "App: '{appName}' di '{origin}' vuole che tu voti per la seguente {entity} con l'account {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "Approvare",
     "reject_btn": "Ignorare"
@@ -94,7 +94,7 @@
   "message": {
     "title": "Firma la richiesta di messaggio",
     "result": "Firma il risultato del messaggio",
-    "request": "App: '{appName}' di '{origin}' richiede che tu firmi il seguente testo con l'account { chain }:{ accountName }",
+    "request": "App: '{appName}' di '{origin}' richiede che tu firmi il seguente testo con l'account {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "Approvare",
     "reject_btn": "Ignorare"

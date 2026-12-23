@@ -8,6 +8,7 @@ import fs from 'fs';
 import os from 'os';
 import { argv } from 'node:process';
 import queryString from "query-string";
+import { v4 as uuidv4 } from "uuid";
 
 // Special module holding environment variables which you declared
 // in config/env_xxx.json file.
@@ -18,10 +19,14 @@ import {
   Tray,
   dialog,
   ipcMain,
-  Notification
+  Notification,
+  shell,
+  safeStorage,
+  powerMonitor
 } from 'electron';
 import mitt from 'mitt';
 import sha256 from "crypto-js/sha256.js";
+import sha512 from "crypto-js/sha512.js";
 import aes from "crypto-js/aes.js";
 import ENC from 'crypto-js/enc-utf8.js';
 import * as secp from "@noble/secp256k1";
@@ -30,6 +35,33 @@ import Logger from '~/lib/Logger';
 import {initApplicationMenu} from '~/lib/applicationMenu';
 import { getSignature } from "./lib/SecureRemote";
 import * as Actions from './lib/Actions';
+import { setAppDir, validateSender, validateMainSender } from './lib/senderValidation';
+import { blockchains } from './config/config.js';
+import BitShares from './lib/blockchains/BitShares.js';
+import Bitcoin from './lib/blockchains/Bitcoin.js';
+import BTSWalletHandler from './lib/blockchains/bitshares/BTSWalletHandler.js';
+import BeetServer from './lib/BeetServer.js';
+import { readDocFile, readManifest } from './lib/docsReader.js';
+import { PrivateKey } from 'bitsharesjs';
+
+// Register the directory containing the app's HTML files so IPC senders can
+// be validated against it.
+setAppDir(__dirname);
+
+/**
+ * Hardens a BrowserWindow against navigation and window-open attacks.
+ * All pages are local, so any navigation or window.open is denied.
+ */
+const applyWindowSecurityGuards = (win) => {
+    win.webContents.on('will-navigate', (event, url) => {
+        event.preventDefault();
+        console.debug(`[SECURITY] Prevented navigation to: ${url}`);
+    });
+    win.webContents.setWindowOpenHandler(({ url }) => {
+        console.debug(`[SECURITY] Prevented window.open: ${url}`);
+        return { action: 'deny' };
+    });
+};
 
 // Keep a global reference of the window object, if you don't, the window will
 // be closed automatically when the JavaScript object is garbage collected.
@@ -38,6 +70,23 @@ let modalWindows = {};
 let modalRequests = {};
 
 let receiptWindows = {};
+let errorWindows = {};
+let modalTimeouts = {};
+const MODAL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+/**
+ * Tell the main window how many approval prompts are currently open.
+ */
+const broadcastActivePopups = () => {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('activePopups', Object.keys(modalRequests).length);
+        }
+    } catch (error) {
+        console.log(error);
+    }
+};
+let docWindow = null;
 var timeout;
 
 var isDevMode = process.execPath.match(/[\\/]electron/);
@@ -72,6 +121,33 @@ const createModal = async (arg, modalEvent) => {
     }
 
     modalRequests[id] = {request: request, event: modalEvent};
+    broadcastActivePopups();
+
+    // A prompt that is never answered must not leave the requesting flow
+    // hanging forever. Reject it after the timeout and close the window.
+    modalTimeouts[id] = setTimeout(() => {
+        if (!modalRequests[id]) return;
+        try {
+            modalRequests[id].event.sender.send(`popupRejected_${id}`, {
+                id: id,
+                result: {
+                    isError: true,
+                    method: type,
+                    error: 'Prompt timed out.'
+                }
+            });
+        } catch (error) {
+            console.log(error);
+        }
+        delete modalRequests[id];
+        if (modalWindows[id]) {
+            try { modalWindows[id].close(); } catch (error) { console.log(error); }
+            delete modalWindows[id];
+        }
+        delete modalTimeouts[id];
+        broadcastActivePopups();
+    }, MODAL_TIMEOUT_MS);
+
     let targetURL = `file://${__dirname}/modal.html?id=${encodeURIComponent(id)}`;
     let modalData = { id, type, request };
 
@@ -152,6 +228,7 @@ const createModal = async (arg, modalEvent) => {
     }
 
     ipcMain.on(`get:prompt:${id}`, (event) => {
+        if (!validateSender(event.senderFrame)) return;
         // The modal window is ready to receive data
         event.reply(`respond:prompt:${id}`, modalData);
     });
@@ -168,13 +245,15 @@ const createModal = async (arg, modalEvent) => {
         maxHeight: modalHeight,
         useContentSize: true,
         webPreferences: {
-            nodeIntegration: true,
-            contextIsolation: false,
-            enableRemoteModule: true
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            preload: path.join(__dirname, 'preloadModal.js')
         },
         icon: __dirname + '/img/beet-taskbar.png'
     });
 
+    applyWindowSecurityGuards(modalWindows[id]);
     modalWindows[id].loadURL(targetURL);
 
     modalWindows[id].once('ready-to-show', () => {
@@ -183,6 +262,11 @@ const createModal = async (arg, modalEvent) => {
     })
 
     modalWindows[id].on('closed', () => {
+      ipcMain.removeAllListeners(`get:prompt:${id}`);
+      if (modalTimeouts[id]) {
+          clearTimeout(modalTimeouts[id]);
+          delete modalTimeouts[id];
+      }
       if (modalWindows[id]) {
           delete modalWindows[id];
       }
@@ -199,6 +283,8 @@ const createModal = async (arg, modalEvent) => {
           delete modalRequests[id];
           modalData = {};
       }
+
+      broadcastActivePopups();
     });
 }
 
@@ -230,6 +316,7 @@ const createReceipt = async (arg, modalEvent) => {
     let targetURL = `file://${__dirname}/receipt.html?id=${encodeURIComponent(id)}`;
    
     ipcMain.on(`get:receipt:${id}`, (event) => {
+        if (!validateSender(event.senderFrame)) return;
         // The modal window is ready to receive data
         event.reply(
             `respond:receipt:${id}`,
@@ -249,13 +336,15 @@ const createReceipt = async (arg, modalEvent) => {
         maxHeight: modalHeight,
         useContentSize: true,
         webPreferences: {
-            nodeIntegration: true,
-            contextIsolation: false,
-            enableRemoteModule: true
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            preload: path.join(__dirname, 'preloadReceipt.js')
         },
         icon: __dirname + '/img/beet-taskbar.png'
     });
 
+    applyWindowSecurityGuards(receiptWindows[id]);
     receiptWindows[id].loadURL(targetURL);
 
     receiptWindows[id].once('ready-to-show', () => {
@@ -264,6 +353,7 @@ const createReceipt = async (arg, modalEvent) => {
     })
 
     receiptWindows[id].on('closed', () => {
+      ipcMain.removeAllListeners(`get:receipt:${id}`);
       if (receiptWindows[id]) {
           delete receiptWindows[id];
       }
@@ -271,11 +361,127 @@ const createReceipt = async (arg, modalEvent) => {
 }
 
 /*
+ * Create an error popup window.
+ * arg: { id?, title, message, details, context, logs }
+ */
+const createError = async (arg) => {
+    let modalHeight = 600;
+    let modalWidth = 800;
+    if (!mainWindow) {
+        throw 'No main window';
+    }
+
+    const id = arg.id || uuidv4();
+    if (errorWindows[id]) {
+        return;
+    }
+
+    const targetURL = `file://${__dirname}/error.html?id=${encodeURIComponent(id)}`;
+
+    ipcMain.on(`get:error:${id}`, (event) => {
+        if (!validateSender(event.senderFrame)) return;
+        event.reply(`respond:error:${id}`, {
+            title: arg.title,
+            message: arg.message,
+            details: arg.details,
+            context: arg.context,
+            logs: arg.logs
+        });
+    });
+
+    errorWindows[id] = new BrowserWindow({
+        parent: mainWindow,
+        title: 'Beet error',
+        width: modalWidth,
+        height: modalHeight,
+        minWidth: modalWidth,
+        minHeight: modalHeight,
+        maxWidth: modalWidth,
+        maximizable: true,
+        maxHeight: modalHeight,
+        useContentSize: true,
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            preload: path.join(__dirname, 'preloadError.js')
+        },
+        icon: __dirname + '/img/beet-taskbar.png'
+    });
+
+    applyWindowSecurityGuards(errorWindows[id]);
+    errorWindows[id].loadURL(targetURL);
+
+    errorWindows[id].once('ready-to-show', () => {
+        errorWindows[id].show();
+    });
+
+    errorWindows[id].on('closed', () => {
+        ipcMain.removeAllListeners(`get:error:${id}`);
+        if (errorWindows[id]) {
+            delete errorWindows[id];
+        }
+    });
+};
+
+/*
+ * Create (or focus) the documentation window.
+ * arg: { page }
+ */
+const createDoc = async (arg = {}) => {
+    if (!mainWindow) {
+        throw 'No main window';
+    }
+
+    if (docWindow && !docWindow.isDestroyed()) {
+        docWindow.focus();
+        return;
+    }
+
+    const page = arg.page || 'index';
+    const targetURL = `file://${__dirname}/doc.html?page=${encodeURIComponent(page)}`;
+
+    docWindow = new BrowserWindow({
+        parent: mainWindow,
+        title: 'Beet documentation',
+        width: 900,
+        height: 700,
+        minWidth: 800,
+        minHeight: 600,
+        useContentSize: true,
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            preload: path.join(__dirname, 'preloadDoc.js')
+        },
+        icon: __dirname + '/img/beet-taskbar.png'
+    });
+
+    applyWindowSecurityGuards(docWindow);
+    docWindow.loadURL(targetURL);
+
+    docWindow.once('ready-to-show', () => {
+        docWindow.show();
+    });
+
+    docWindow.on('closed', () => {
+        docWindow = null;
+    });
+};
+
+/*
  * User approved modal contents. Close window, resolve promise, delete references.
  */
 ipcMain.on('clickedAllow', (event, arg) => {
+  if (!validateSender(event.senderFrame)) return;
   console.log('ipcmain clickedAllow');
   let id = arg.request.id;
+
+  if (modalTimeouts[id]) {
+      clearTimeout(modalTimeouts[id]);
+      delete modalTimeouts[id];
+  }
 
   if (modalWindows[id]) {
     modalWindows[id].close();
@@ -286,14 +492,21 @@ ipcMain.on('clickedAllow', (event, arg) => {
     modalRequests[id].event.sender.send(`popupApproved_${id}`, arg);
     delete modalRequests[id];
   }
+  broadcastActivePopups();
 });
 
 /*
  * User rejected modal contents. Close window, reject promise, delete references.
  */
 ipcMain.on('clickedDeny', (event, arg) => {
+  if (!validateSender(event.senderFrame)) return;
   console.log('ipcmain clickedDeny');
   let id = arg.request.id;
+
+  if (modalTimeouts[id]) {
+      clearTimeout(modalTimeouts[id]);
+      delete modalTimeouts[id];
+  }
 
   if (modalWindows[id]) {
     modalWindows[id].close();
@@ -304,12 +517,14 @@ ipcMain.on('clickedDeny', (event, arg) => {
     modalRequests[id].event.sender.send(`popupRejected_${id}`, arg);
     delete modalRequests[id];
   }
+  broadcastActivePopups();
 });
 
 /*
  * A modal error occurred. Close window, resolve promise, delete references.
  */
 ipcMain.on('modalError', (event, arg) => {
+  if (!validateSender(event.senderFrame)) return;
   if (modalWindows[arg.id]) {
     modalWindows[arg.id].close();
     delete modalWindows[arg.id];
@@ -337,13 +552,15 @@ const createWindow = async () => {
       useContentSize: true,
       autoHideMenuBar: true,
       webPreferences: {
-          nodeIntegration: true,
-          contextIsolation: false,
-          enableRemoteModule: true
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          preload: path.join(__dirname, 'preload.js')
       },
       icon: __dirname + '/img/beet-taskbar.png'
   });
 
+  applyWindowSecurityGuards(mainWindow);
   initApplicationMenu(mainWindow);
   mainWindow.loadURL(
     url.format({
@@ -380,6 +597,7 @@ const createWindow = async () => {
    * Create modal popup & wait for user response
    */
   ipcMain.on('createPopup', async (event, arg) => {
+      if (!validateSender(event.senderFrame)) return;
       try {
         await createModal(arg, event);
       } catch (error) {
@@ -391,6 +609,7 @@ const createWindow = async () => {
    * Create receipt popup & wait for user response
    */
     ipcMain.on('createReceipt', async (event, arg) => {
+        if (!validateSender(event.senderFrame)) return;
         try {
           await createReceipt(arg, event);
         } catch (error) {
@@ -398,7 +617,60 @@ const createWindow = async () => {
         }
     })
 
+    ipcMain.on('sendError', async (event, arg) => {
+        if (!validateSender(event.senderFrame)) return;
+        try {
+            await createError(arg);
+        } catch (error) {
+            console.log(error);
+        }
+    });
+
+    ipcMain.on('createDoc', async (event, arg) => {
+        if (!validateSender(event.senderFrame)) return;
+        try {
+            await createDoc(arg);
+        } catch (error) {
+            console.log(error);
+        }
+    });
+
+    ipcMain.handle('readDoc', async (event, arg) => {
+        if (!validateSender(event.senderFrame)) throw new Error('Unauthorized');
+        const { locale, path: docPath } = arg || {};
+        return await readDocFile(__dirname, locale, docPath);
+    });
+
+    ipcMain.handle('readManifest', async (event) => {
+        if (!validateSender(event.senderFrame)) throw new Error('Unauthorized');
+        return await readManifest(__dirname);
+    });
+
+  ipcMain.on('openURL', (event, arg) => {
+      if (!validateSender(event.senderFrame)) return;
+      const SAFE_DOMAINS = [
+          'blocksights.info',
+          'blockchain.com',
+          'www.blockchain.com',
+          'blockexplorer.com',
+          'testnet.blockexplorer.com',
+          'github.com',
+          'bitshares.org'
+      ];
+      try {
+          const parsedUrl = new URL(arg);
+          if (SAFE_DOMAINS.includes(parsedUrl.hostname)) {
+              shell.openExternal(arg);
+          } else {
+              console.error(`Rejected opening URL with unsafe domain: ${parsedUrl.hostname}`);
+          }
+      } catch (error) {
+          console.error(`Failed to open URL: ${error.message}`);
+      }
+  });
+
   ipcMain.on('notify', (event, arg) => {
+      if (!validateSender(event.senderFrame)) return;
       logger.debug("notify");
       const NOTIFICATION_TITLE = 'Beet wallet notification';
       const NOTIFICATION_BODY = arg == 'request' ? "Beet has received a new request." : arg;
@@ -420,54 +692,467 @@ const createWindow = async () => {
       showNotification();
   });
 
-  let seed;
-  function timeoutHandler() {
-      seed = null;
-      const emitter = mitt();
+  // ---------------------------------------------------------------------
+  // Session seed handling.
+  // The seed is the SHA-512 password hash. It is kept only in memory and is
+  // encrypted with Electron's safeStorage when an OS keyring is available.
+  // The wallet storage format itself is unchanged.
+  // ---------------------------------------------------------------------
+  let _encryptedSeed = null; // { fallback:false, buffer } | { fallback:true, seed:Buffer }
+  let _logoutTimeoutMs = 5 * 60 * 1000;
+
+  function _setSeed(value) {
+      if (!value) {
+          _encryptedSeed = null;
+          return;
+      }
+      if (safeStorage.isEncryptionAvailable()) {
+          try {
+              _encryptedSeed = { fallback: false, buffer: safeStorage.encryptString(value) };
+              return;
+          } catch (error) {
+              console.log(error);
+          }
+      }
+      _encryptedSeed = { fallback: true, seed: Buffer.from(value, 'utf8') };
+  }
+
+  function _getSeed() {
+      if (!_encryptedSeed) return null;
+      if (_encryptedSeed.fallback) return _encryptedSeed.seed.toString('utf8');
       try {
-        mainWindow.webContents.send('timeout', 'logout');
+          return safeStorage.decryptString(_encryptedSeed.buffer);
       } catch (error) {
-        console.log(error);
+          console.log(error);
+          return null;
+      }
+  }
+
+  function _clearSeed() {
+      if (_encryptedSeed && _encryptedSeed.seed) {
+          _encryptedSeed.seed.fill(0);
+      }
+      _encryptedSeed = null;
+
+      // Close any open prompt/error windows so a locked wallet cannot
+      // leave an approval dialog behind.
+      Object.keys(modalWindows).forEach((id) => {
+          try { modalWindows[id].close(); } catch (error) { console.log(error); }
+          delete modalWindows[id];
+      });
+      Object.keys(errorWindows).forEach((id) => {
+          try { errorWindows[id].close(); } catch (error) { console.log(error); }
+          delete errorWindows[id];
+      });
+  }
+
+  function _resetTimeout() {
+      if (timeout) clearTimeout(timeout);
+      if (_encryptedSeed && _logoutTimeoutMs > 0) {
+          timeout = setTimeout(timeoutHandler, _logoutTimeoutMs);
+      }
+  }
+
+  function timeoutHandler() {
+      _clearSeed();
+      try {
+          mainWindow.webContents.send('timeout', 'logout');
+      } catch (error) {
+          console.log(error);
       }
       clearTimeout(timeout);
   }
 
+  function forceLogout() {
+      if (!_encryptedSeed) return;
+      _clearSeed();
+      if (timeout) clearTimeout(timeout);
+      try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('forceLogout');
+          }
+      } catch (error) {
+          console.log(error);
+      }
+  }
+
   ipcMain.on('seeding', (event, arg) => {
-      if (timeout) {
-          clearTimeout(timeout);
+      if (!validateMainSender(event.senderFrame)) return;
+      if (arg === '' || arg === null || arg === undefined) {
+          _clearSeed();
+          if (timeout) clearTimeout(timeout);
+          return;
       }
-      if (arg != '') {
-          timeout = setTimeout(timeoutHandler, 300000);
-      }
-      seed = arg;
+      _setSeed(arg);
+      _resetTimeout();
   });
 
-  ipcMain.on('decrypt', async (event, arg) => {
-      if (timeout) {
-          clearTimeout(timeout);
+  ipcMain.on('clearSeed', (event) => {
+      if (!validateMainSender(event.senderFrame)) return;
+      _clearSeed();
+      if (timeout) clearTimeout(timeout);
+  });
+
+  ipcMain.on('resetTimer', (event) => {
+      if (!validateSender(event.senderFrame)) return;
+      _resetTimeout();
+  });
+
+  ipcMain.on('setLogoutTimeout', (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) return;
+      const minutes = Number(arg);
+      if (Number.isFinite(minutes) && minutes >= 0) {
+          _logoutTimeoutMs = minutes * 60 * 1000;
+          _resetTimeout();
       }
-      timeout = setTimeout(timeoutHandler, 300000);
+  });
 
-      let dataToDecrypt = arg.data;
+  // ---------------------------------------------------------------------
+  // Main-process blockchain access.
+  // The wallet storage format is unchanged. Renderer components call
+  // `blockchainRequest` instead of touching chain libraries directly.
+  // ---------------------------------------------------------------------
+  const _mainBlockchains = {};
 
-      let decryptedData;
+  const getMainBlockchain = async (chain, node = null) => {
+      if (!blockchains[chain]) {
+          throw new Error(`Unsupported chain: ${chain}`);
+      }
+
+      let instance = _mainBlockchains[chain];
+      if (instance && node && instance._node !== node) {
+          try { await instance.disconnect?.(); } catch (error) { console.log(error); }
+          instance = null;
+      }
+
+      if (!instance) {
+          if (['BTS', 'BTS_TEST'].includes(chain)) {
+              instance = new BitShares(blockchains[chain], node);
+          } else if (['BTC', 'BTC_TEST'].includes(chain)) {
+              instance = new Bitcoin(blockchains[chain], node);
+          } else {
+              throw new Error(`Unsupported chain: ${chain}`);
+          }
+          _mainBlockchains[chain] = instance;
+      }
+
+      return instance;
+  };
+
+  const disconnectMainBlockchains = async () => {
+      for (const chain of Object.keys(_mainBlockchains)) {
+          try { await _mainBlockchains[chain].disconnect?.(); } catch (error) { console.log(error); }
+          delete _mainBlockchains[chain];
+      }
+  };
+
+  const decryptKeyWithSeed = (encryptedKey) => {
+      const seed = _getSeed();
+      if (!seed || !encryptedKey) return null;
       try {
-        decryptedData = await aes.decrypt(dataToDecrypt, seed).toString(ENC);
+          return aes.decrypt(encryptedKey, seed).toString(ENC);
       } catch (error) {
-        console.log(error);
+          console.log(error);
+          return null;
+      }
+  };
+
+  /*
+   * Generic blockchain request dispatcher used by the renderer.
+   * arg: { methods: [..], chain, node?, ...method arguments }
+   */
+  ipcMain.handle('blockchainRequest', async (event, arg) => {
+      if (!validateSender(event.senderFrame)) throw new Error('Unauthorized');
+
+      const { methods, chain, node } = arg || {};
+      if (!Array.isArray(methods)) throw new Error('Missing methods');
+
+      const blockchain = await getMainBlockchain(chain, node || null);
+      const responses = {};
+
+      for (const method of methods) {
+          switch (method) {
+              case 'getExplorer':
+                  responses[method] = blockchain.getExplorer(arg.account, chain);
+                  break;
+              case 'getAccessType':
+                  responses[method] = blockchain.getAccessType();
+                  break;
+              case 'getBalances':
+                  responses[method] = await blockchain.getBalances(arg.accountname);
+                  break;
+              case 'getImportOptions':
+                  responses[method] = blockchain.getImportOptions();
+                  break;
+              case 'getSignUpInput':
+                  responses[method] = blockchain.getSignUpInput();
+                  break;
+              case 'getOperationTypes':
+                  responses[method] = blockchain.getOperationTypes();
+                  break;
+              case 'supportsLocal':
+                  responses[method] = blockchain.supportsLocal();
+                  break;
+              case 'supportsTOTP':
+                  responses[method] = blockchain.supportsTOTP();
+                  break;
+              case 'supportsQR':
+                  responses[method] = blockchain.supportsQR();
+                  break;
+              case 'supportsWeb':
+                  responses[method] = blockchain.supportsWeb ? blockchain.supportsWeb() : false;
+                  break;
+              case 'broadcast':
+                  responses[method] = await blockchain.broadcast(arg.operation);
+                  break;
+              case 'legacyMemo':
+                  responses[method] = blockchain._createMemoObject(
+                      arg.from, arg.to, arg.memo, arg.optionalNonce, arg.encryptMemo
+                  );
+                  break;
+              case 'format':
+                  responses[method] = await blockchain.format(arg.amount);
+                  break;
+              case 'getAccount':
+                  responses[method] = await blockchain.getAccount(arg.accountName);
+                  break;
+              case 'getBlockedAccounts':
+                  responses[method] = await blockchain.getBlockedAccounts();
+                  break;
+              case 'mapOperationData':
+                  responses[method] = await blockchain.mapOperationData(arg.payload);
+                  break;
+              case 'getOperation':
+                  responses[method] = await blockchain.getOperation(arg.payload, arg.account);
+                  break;
+              case 'visualize':
+                  responses[method] = await blockchain.visualize(arg.thing, arg.allowedOperations);
+                  break;
+              case 'signNFT': {
+                  const wif = decryptKeyWithSeed(arg.encryptedKey);
+                  if (!wif) throw new Error('Key decryption failed');
+                  responses[method] = await blockchain.signNFT(wif, arg.target);
+                  break;
+              }
+              case 'transfer': {
+                  const activeKey = decryptKeyWithSeed(arg.encryptedActiveKey);
+                  if (!activeKey) throw new Error('Key decryption failed');
+                  let memoInput;
+                  if (arg.memo) {
+                      const memoKey = arg.encryptedMemoKey ? decryptKeyWithSeed(arg.encryptedMemoKey) : null;
+                      memoInput = { key: memoKey, memo: arg.memo };
+                  }
+                  responses[method] = await blockchain.transfer(
+                      activeKey,
+                      arg.from,
+                      arg.to,
+                      arg.amount,
+                      memoInput,
+                      arg.optionalNonce ?? undefined,
+                      arg.encryptMemo ?? undefined
+                  );
+                  break;
+              }
+              case 'totpCode': {
+                  const msg = uuidv4();
+                  responses[method] = sha512(msg + arg.timestamp).toString().substring(0, 15);
+                  break;
+              }
+              case 'signMessage': {
+                  const wif = decryptKeyWithSeed(arg.encryptedKey);
+                  if (!wif) throw new Error('Key decryption failed');
+                  responses[method] = await blockchain.signMessage(wif, arg.accountName, arg.messageText);
+                  break;
+              }
+              case 'verifyMessage':
+                  responses[method] = await blockchain.verifyMessage(arg.signedMessage);
+                  break;
+              case 'verifyString':
+                  responses[method] = blockchain._verifyString(arg.signature, arg.publicKey, arg.string);
+                  break;
+              case 'getOperations': {
+                  const tr = await blockchain._parseTransactionBuilder(arg.params);
+                  responses[method] = tr ? tr.operations : [];
+                  break;
+              }
+              case 'handleQR': {
+                  const tr = await blockchain.handleQR(arg.contents);
+                  responses[method] = tr
+                      ? { operations: tr.operations, transaction: tr.toObject() }
+                      : null;
+                  break;
+              }
+              case 'verifyAccount':
+                  try {
+                      responses[method] = await blockchain.verifyAccount(arg.accountname, arg.authorities || {});
+                  } catch (error) {
+                      responses['verifyAccountError'] = error;
+                  }
+                  break;
+              case 'verifyCloudAccount': {
+                  const { accountname, pass, legacy } = arg;
+                  const active_seed = accountname + 'active' + pass;
+                  const owner_seed = accountname + 'owner' + pass;
+                  const memo_seed = accountname + 'memo' + pass;
+                  const authorities = legacy
+                      ? {
+                          active: PrivateKey.fromSeed(active_seed).toWif(),
+                          memo: PrivateKey.fromSeed(active_seed).toWif(),
+                          owner: PrivateKey.fromSeed(owner_seed).toWif()
+                      }
+                      : {
+                          active: PrivateKey.fromSeed(active_seed).toWif(),
+                          memo: PrivateKey.fromSeed(memo_seed).toWif(),
+                          owner: PrivateKey.fromSeed(owner_seed).toWif()
+                      };
+                  try {
+                      const account = await blockchain.verifyAccount(accountname, authorities);
+                      responses[method] = { account, authorities };
+                  } catch (error) {
+                      responses['verifyCloudAccountError'] = error;
+                  }
+                  break;
+              }
+              case 'decryptBackup': {
+                  const handler = new BTSWalletHandler(arg.fileData);
+                  const unlocked = await handler.unlock(arg.pass);
+                  if (!unlocked) throw new Error('Wallet could not be unlocked');
+                  responses[method] = await handler.lookupAccounts(blockchain);
+                  break;
+              }
+              default:
+                  console.log(`Unsupported blockchain method: ${method}`);
+                  break;
+          }
       }
 
-      if (event && event.sender) {
-        event.sender.send(
-          decryptedData ? 'decrypt_success' : 'decrypt_fail',
-          decryptedData ?? 'decryption failure'
-        );
-      } else {
-        console.log("No event || event.sender")
+      return responses;
+  });
+
+  ipcMain.handle('decryptAndSign', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      const { encryptedKey, chain, operation, broadcast = true, node } = arg || {};
+
+      const wif = decryptKeyWithSeed(encryptedKey);
+      if (!wif) throw new Error('Key decryption failed');
+
+      const blockchain = await getMainBlockchain(chain, node || null);
+      const transaction = await blockchain.sign(operation, wif);
+
+      if (broadcast === false) {
+          return { signed: transaction && transaction.toObject ? transaction.toObject() : transaction };
       }
+
+      const result = await blockchain.broadcast(transaction);
+      return { result };
+  });
+
+  ipcMain.handle('derivePubkeys', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      const { encryptedKeys, chain } = arg || {};
+      const prefix = chain === 'BTS_TEST' ? 'TEST' : 'BTS';
+      const pubkeys = { active: null, owner: null };
+      for (const keyType of ['active', 'owner']) {
+          const enc = encryptedKeys && encryptedKeys[keyType];
+          if (!enc) continue;
+          const wif = decryptKeyWithSeed(enc);
+          if (!wif) continue;
+          try {
+              pubkeys[keyType] = PrivateKey.fromWif(wif).toPublicKey().toPublicKeyString(prefix);
+          } catch (error) {
+              console.log({ error, location: 'derivePubkeys', keyType });
+          }
+      }
+      return pubkeys;
+  });
+
+  ipcMain.handle('calculateFee', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      const { chain, operation, node } = arg;
+      const blockchain = await getMainBlockchain(chain, node || null);
+      return { calculateFee: await blockchain.calculateFee(operation) };
+  });
+
+  ipcMain.handle('getRequiredSignatures', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      const { chain, operation, availableKeys, node } = arg;
+      const blockchain = await getMainBlockchain(chain, node || null);
+      return { getRequiredSignatures: await blockchain.getRequiredSignatures(operation, availableKeys) };
+  });
+
+  ipcMain.handle('decryptAndCreateMemo', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      const { chain, encryptedKey, from, to, nonce, message, node } = arg;
+      const memoKey = decryptKeyWithSeed(encryptedKey);
+      if (!memoKey) throw new Error('Key decryption failed');
+      const blockchain = await getMainBlockchain(chain, node || null);
+      return blockchain._createMemoObjectFromKeys(from, to, nonce ?? null, message, memoKey);
+  });
+
+  // ---------------------------------------------------------------------
+  // Local web server (socket.io) lifecycle.
+  // The server runs in the main process; wallet interactions are delegated
+  // to the renderer through the web* IPC bridge.
+  // ---------------------------------------------------------------------
+  ipcMain.handle('launchServer', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      const { key, cert } = arg || {};
+      try {
+          return await BeetServer.initialize(
+              60554,
+              60555,
+              key,
+              cert,
+              mainWindow.webContents,
+              () => !!_encryptedSeed
+          );
+      } catch (error) {
+          console.log(error);
+          return { http: false, https: false };
+      }
+  });
+
+  ipcMain.on('closeServer', async (event) => {
+      if (!validateMainSender(event.senderFrame)) return;
+      try {
+          console.log(await BeetServer.close());
+      } catch (error) {
+          console.log(error);
+      }
+  });
+
+  ipcMain.handle('getSafeStorageBackend', async (event) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      let backend = process.platform;
+      if (process.platform === 'linux') {
+          try {
+              backend = safeStorage.getSelectedStorageBackend();
+          } catch (error) {
+              backend = `error: ${error.message}`;
+          }
+      }
+      return { available: safeStorage.isEncryptionAvailable(), backend };
+  });
+
+  ipcMain.handle('fetchSSL', async (event) => {
+      if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
+      let key;
+      let cert;
+      try {
+          key = await fetch('https://raw.githubusercontent.com/beetapp/beet-certs/master/beet.key').then(res => res.text());
+      } catch (error) {
+          console.log(error);
+      }
+      try {
+          cert = await fetch('https://raw.githubusercontent.com/beetapp/beet-certs/master/beet.cert').then(res => res.text());
+      } catch (error) {
+          console.log(error);
+      }
+      return { key, cert };
   });
 
   ipcMain.on('downloadBackup', async (event, arg) => {
+      if (!validateMainSender(event.senderFrame)) return;
     let walletName = arg.walletName;
     let accounts = JSON.parse(arg.accounts);
     let toLocalPath = path.resolve(
@@ -504,11 +1189,17 @@ const createWindow = async () => {
               return;
             }
 
+            const sessionSeed = _getSeed();
+            if (!sessionSeed) {
+              console.log('Failed to backup wallet: wallet locked');
+              return;
+            }
+
             let encrypted;
             try {
               encrypted = await aes.encrypt(
                 JSON.stringify({wallet: walletName, accounts: accounts}),
-                seed
+                sessionSeed
               ).toString();
             } catch (error) {
               console.log(`encrypt: ${error}`);
@@ -531,6 +1222,7 @@ const createWindow = async () => {
   });
 
   ipcMain.on('log', (event, arg) => {
+      if (!validateSender(event.senderFrame)) return;
       logger[arg.level](arg.data);
   });
 
@@ -550,6 +1242,14 @@ const createWindow = async () => {
 };
 
 app.disableHardwareAcceleration();
+
+app.on('before-quit', () => {
+    try {
+        BeetServer.close();
+    } catch (error) {
+        console.log(error);
+    }
+});
 
 let currentOS = os.platform();
 if (currentOS == 'win32') {

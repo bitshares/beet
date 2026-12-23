@@ -1,7 +1,9 @@
 <script setup>
+    import { Button } from "./ui/button";
+    import { Card, CardContent } from "./ui/card";
+    import { Table, TableBody, TableRow, TableCell } from "./ui/table";
     import { computed } from 'vue';
     import {formatChain} from "../lib/formatter";
-    import { shell } from 'electron';
     import { useI18n } from 'vue-i18n';
     const { t } = useI18n({ useScope: 'global' });
 
@@ -13,11 +15,18 @@
                 return {}
             }
         },
-        blockchain: {
-            type: Object,
-            required: true,
+        explorer: {
+            type: String,
+            required: false,
             default() {
-                return {}
+                return ''
+            }
+        },
+        accessType: {
+            type: String,
+            required: false,
+            default() {
+                return ''
             }
         }
     });
@@ -26,73 +35,45 @@
         return formatChain(props.account.chain);
     });
 
-    let explorer = computed(() => {
-        if (!props.blockchain) {
-            return;
-        }
-        return props.blockchain.getExplorer(props.account);
-    });
-
-    let accessType = computed(() => {
-        if (!props.blockchain) {
-            return;
-        }
-        let type = props.blockchain.getAccessType();
-        return type == "account"
+    let accessTypeLabel = computed(() => {
+        return props.accessType == "account"
             ? t('common.account_details_name_lbl')
             : t('common.account_details_address_lbl');
     });
 
-    function openExplorer(account) {
-        // TODO: Copy/Paste link for external browser instead?
-        shell.openExternal(explorer.value);
-    }
-
 </script>
 
 <template>
-    <div style="padding:5px">
-        <span>
-            {{ t('common.account_details_lbl') }}
-            <ui-button
+    <div class="p-2">
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-sm font-medium">{{ t('common.account_details_lbl') }}</span>
+            <ExternalLink
                 v-if="explorer"
-                class="step_btn"
-                outline
-                @click="openExplorer(account)"
+                :href="explorer"
             >
                 {{ t('common.account_details_explorer_lbl') }}
-            </ui-button>
-        </span>
-        <ui-card
-            v-shadow="1"
-            outlined
-        >
-            <ui-list v-if="account">
-                <ui-item :key="chainLabel">
-                    <ui-item-text-content>
-                        {{ t('common.account_details_chaim_lbl') }}
-                    </ui-item-text-content>
-                    <ui-item-last-content>
-                        {{ chainLabel }}
-                    </ui-item-last-content>
-                </ui-item>
-                <ui-item :key="account.accountName">
-                    <ui-item-text-content>
-                        {{ accessType }}
-                    </ui-item-text-content>
-                    <ui-item-last-content>
-                        {{ account.accountName }}
-                    </ui-item-last-content>
-                </ui-item>
-                <ui-item :key="account.accountID">
-                    <ui-item-text-content v-if="account.accountName != account.accountID">
-                        {{ t('common.account_details_id_lbl') }}
-                    </ui-item-text-content>
-                    <ui-item-last-content>
-                        {{ account.accountID }}
-                    </ui-item-last-content>
-                </ui-item>
-            </ui-list>
-        </ui-card>
+            </ExternalLink>
+        </div>
+
+        <Card v-if="account">
+            <CardContent class="p-0">
+                <Table>
+                    <TableBody>
+                        <TableRow>
+                            <TableCell class="font-medium">{{ t('common.account_details_chaim_lbl') }}</TableCell>
+                            <TableCell class="text-right">{{ chainLabel }}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                            <TableCell class="font-medium">{{ accessTypeLabel }}</TableCell>
+                            <TableCell class="text-right">{{ account.accountName }}</TableCell>
+                        </TableRow>
+                        <TableRow v-if="account.accountName != account.accountID">
+                            <TableCell class="font-medium">{{ t('common.account_details_id_lbl') }}</TableCell>
+                            <TableCell class="text-right">{{ account.accountID }}</TableCell>
+                        </TableRow>
+                    </TableBody>
+                </Table>
+            </CardContent>
+        </Card>
     </div>
 </template>

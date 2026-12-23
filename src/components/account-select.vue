@@ -1,12 +1,14 @@
 <script setup>
+    import { Card, CardContent } from "./ui/card";
+    import { Select } from "./ui/select";
+    import { useAccountStore } from "../stores/accountStore.js";
+    const accountStore = useAccountStore();
     import { watch, ref, computed } from "vue";
     import { useI18n } from 'vue-i18n';
-
-    import store from '../store/index';
     import {formatChain, formatAccount} from "../lib/formatter";
     const { t } = useI18n({ useScope: 'global' });
 
-    let chosenAccount = ref(store.getters["AccountStore/getCurrentIndex"]);
+    let chosenAccount = ref(accountStore.getCurrentIndex);
     let selectedAccount = ref()
 
     /*
@@ -15,7 +17,7 @@
     let accounts = computed(() => {
         let accountList;
         try {
-            accountList = store.getters['AccountStore/getSafeAccountList'];
+            accountList = accountStore.getSafeAccountList;
         } catch (error) {
             console.log(error);
             return [];
@@ -30,7 +32,7 @@
     let accountOptions = computed(() => {
         let accountList;
         try {
-            accountList = store.getters['AccountStore/getSafeAccountList'];
+            accountList = accountStore.getSafeAccountList;
         } catch (error) {
             console.log(error);
             return [];
@@ -54,32 +56,24 @@
     watch(chosenAccount, async (newVal, oldVal) => {
         if (newVal !== -1) {
             selectedAccount.value = accounts.value[newVal];
-            store.dispatch(
-                "AccountStore/selectAccount",
-                {chain: accounts.value[newVal].chain, accountID: accounts.value[newVal].accountID}
+            accountStore.selectAccount({chain: accounts.value[newVal].chain, accountID: accounts.value[newVal].accountID}
             );
         }
     }, {immediate: true});
 </script>
 
 <template>
-    <div style="padding:5px">
-        <ui-card
-            v-shadow="1"
-            outlined
-            style="padding:5px; text-align: center;"
-        >
-            <ui-select
-                v-if="accountOptions.length"
-                id="account_select"
-                v-model="chosenAccount"
-                style="width:100%;"
-                :options="accountOptions"
-                required
-                full-bleed
-            >
-                {{ t('common.account') }}
-            </ui-select>
-        </ui-card>
+    <div class="p-2">
+        <Card>
+            <CardContent class="p-2">
+                <Select
+                    v-if="accountOptions.length"
+                    id="account_select"
+                    v-model="chosenAccount"
+                    :options="accountOptions"
+                    :placeholder="t('common.account')"
+                />
+            </CardContent>
+        </Card>
     </div>
 </template>
