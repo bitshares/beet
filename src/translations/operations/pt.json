@@ -3,11 +3,11 @@
     "content": "Contente"
   },
   "receipt": {
-    "id": "ID da transação: { resultID }",
-    "block": "Número do bloco: { resultBlockNum }",
-    "trxNum": "Número da transação: { resultTrxNum }",
-    "expiration": "Expiração: { resultExpiration }",
-    "signatures": "Assinaturas: { resultSignatures }"
+    "id": "ID da transação: {resultID}",
+    "block": "Número do bloco: {resultBlockNum}",
+    "trxNum": "Número da transação: {resultTrxNum}",
+    "expiration": "Expiração: {resultExpiration}",
+    "signatures": "Assinaturas: {resultSignatures}"
   },
   "link": {
     "title": "Solicitação de vinculação de conta",
@@ -51,7 +51,7 @@
     "to": "Destinatário",
     "amount": "Quantia",
     "memo": "Memorando",
-    "request": "Aplicativo: '{appName}' de '{origin}' deseja iniciar uma transferência de { chain }:{ accountName }.",
+    "request": "Aplicativo: '{appName}' de '{origin}' deseja iniciar uma transferência de {chain}:{accountName}.",
     "request_cta": "Você quer executá-lo?",
     "accept_btn": "Sinal",
     "reject_btn": "Ignorar",
@@ -66,7 +66,7 @@
       "result": "A seguinte assinatura bruta foi aprovada:"
     },
     "loading": "Carregando detalhes da transação do blockchain, aguarde.",
-    "request": "Aplicativo: '{appName}' de '{origin}' enviou a seguinte transação para a conta { chain }:{ accountName }.",
+    "request": "Aplicativo: '{appName}' de '{origin}' enviou a seguinte transação para a conta {chain}:{accountName}.",
     "summary": "Esta transação contém operações {numOps}, você pode navegar por elas abaixo.",
     "summary_single": "Esta transação contém uma única operação, você pode navegar por ela abaixo.",
     "request_cta": "Você quer executá-lo?",
@@ -86,7 +86,7 @@
   "vote": {
     "title": "Solicitação de voto",
     "result": "Resultado da votação",
-    "request": "App: '{appName}' de '{origin}' quer que você vote na seguinte {entity} com a conta { chain }:{ accountName }",
+    "request": "App: '{appName}' de '{origin}' quer que você vote na seguinte {entity} com a conta {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "Aprovar",
     "reject_btn": "Ignorar"
@@ -94,7 +94,7 @@
   "message": {
     "title": "Assinar solicitação de mensagem",
     "result": "Resultado da mensagem de assinatura",
-    "request": "Aplicativo: '{appName}' de '{origin}' deseja que você assine o seguinte texto com a conta { chain }:{ accountName }",
+    "request": "Aplicativo: '{appName}' de '{origin}' deseja que você assine o seguinte texto com a conta {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "Aprovar",
     "reject_btn": "Ignorar"

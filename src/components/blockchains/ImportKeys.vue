@@ -1,11 +1,15 @@
 <script setup>
-    import {ref, inject, computed} from "vue";
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../ui/button";
+    import { Input } from "../ui/input";
+    import { Checkbox } from "../ui/checkbox";
+    import {ref, inject, watchEffect, watch} from "vue";
 
     const emitter = inject('emitter');
     import { useI18n } from 'vue-i18n';
     const { t } = useI18n({ useScope: 'global' });
-    import getBlockchainAPI from "../../lib/blockchains/blockchainFactory";
+    import { blockchainRequest } from "../../lib/blockchainRequestHelper.js";
+    import { useAccountStore } from "../../stores/accountStore.js";
+    const accountStore = useAccountStore();
 
     const props = defineProps({
         chain: {
@@ -21,20 +25,44 @@
     let memopk = ref("");
     let includeOwner = ref(0);
 
-    let accessType = computed(() => {
-        if (!props.chain) {
-            return null;
-        }
-        let blockchain = getBlockchainAPI(props.chain);
-        return blockchain.getAccessType();
-    });
+    let accountError = ref(false);
+    let keyErrors = ref({ active: false, memo: false, owner: false });
+    let inProgress = ref(false);
 
-    let requiredFields = computed(() => {
-        if (!props.chain) {
-            return null;
+    watch(accountname, () => { accountError.value = false; });
+    watch(activepk, () => { keyErrors.value.active = false; });
+    watch(memopk, () => { keyErrors.value.memo = false; });
+    watch(ownerpk, () => { keyErrors.value.owner = false; });
+
+    let accessType = ref('account');
+    let requiredFields = ref({ active: null, memo: null, owner: null });
+
+    watchEffect(() => {
+        async function initialize() {
+            let response;
+            try {
+                response = await blockchainRequest({
+                    methods: ["getAccessType", "getSignUpInput"],
+                    chain: props.chain
+                });
+            } catch (error) {
+                console.log(error);
+                return;
+            }
+
+            if (response) {
+                if (response.getAccessType !== undefined) {
+                    accessType.value = response.getAccessType;
+                }
+                if (response.getSignUpInput) {
+                    requiredFields.value = response.getSignUpInput;
+                }
+            }
         }
-        let blockchain = getBlockchainAPI(props.chain);
-        return blockchain.getSignUpInput();
+
+        if (props.chain) {
+            initialize();
+        }
     });
 
     function back() {
@@ -42,7 +70,20 @@
     }
 
     async function next() {
-        let blockchain = getBlockchainAPI(props.chain);
+        if (inProgress.value) {
+            return;
+        }
+
+        // Duplicate check before asking the chain
+        const duplicate = accountStore.accountlist.find(
+            (x) => x.chain === props.chain && x.accountName === accountname.value
+        );
+        if (duplicate) {
+            accountError.value = true;
+            window.electron.notify(t("common.account_already_added"));
+            return;
+        }
+
         let authorities = {};
 
         if (requiredFields.value.active != null) {
@@ -55,14 +96,41 @@
             authorities.owner = ownerpk.value;
         }
 
-        let account;
+        inProgress.value = true;
+        let response;
         try {
-            account = await blockchain.verifyAccount(accountname.value, authorities);
+            response = await blockchainRequest({
+                methods: ["verifyAccount"],
+                accountname: accountname.value,
+                chain: props.chain,
+                authorities: authorities
+            });
         } catch (error) {
             console.log(error);
-            ipcRenderer.send("notify", t("common.unverified_account_error"));
+            inProgress.value = false;
+            window.electron.notify(t("common.unverified_account_error"));
             return;
         }
+
+        if (!response || response.verifyAccountError || !response.verifyAccount) {
+            const errorKey = response && response.verifyAccountError ? response.verifyAccountError.key : null;
+            inProgress.value = false;
+            if (errorKey === 'account_not_found') {
+                accountError.value = true;
+                window.electron.notify(t("common.account_not_found"));
+            } else if (errorKey === 'invalid_key_error') {
+                keyErrors.value.active = true;
+                keyErrors.value.memo = true;
+                keyErrors.value.owner = true;
+                window.electron.notify(t("common.invalid_key_error"));
+            } else {
+                window.electron.notify(t("common.unverified_account_error"));
+            }
+            return;
+        }
+
+        inProgress.value = false;
+        const account = response.verifyAccount;
 
         emitter.emit('accounts_to_import', [{
             account: {
@@ -76,136 +144,111 @@
 </script>
 
 <template>
-    <div id="step2">
-        <p class="mb-2 font-weight-bold">
+    <div id="step2" class="space-y-3">
+        <p class="text-sm font-medium">
             {{ t(accessType == 'account' ? 'common.account_name' : 'common.address_name', { 'chain' : chain}) }}
         </p>
-        <input
+        <Input
             id="inputAccount"
             v-model="accountname"
             type="text"
-            class="form-control mb-3"
             :placeholder="t(accessType == 'account' ? 'common.account_name' : 'common.address_name', { 'chain' : chain})"
+            :class="accountError ? 'border-red-500 focus-visible:ring-red-500' : ''"
+            :disabled="inProgress"
             required
-        >
-        <p class="my-3 font-weight-normal">
+        />
+
+        <p class="text-sm">
             {{ t('common.keys_cta') }}
         </p>
+
         <template v-if="requiredFields.active !== null">
-            <p class="mb-2 font-weight-bold">
+            <p class="text-sm font-medium">
                 {{ t(accessType == 'account' ? 'common.active_authority' : 'common.public_authority') }}
             </p>
-            <input
+            <Input
                 id="inputActive"
                 v-model="activepk"
                 type="password"
-                class="form-control mb-3 small"
                 :placeholder="t(accessType == 'account' ? 'common.active_authority_placeholder' : 'common.public_authority_placeholder')"
+                :class="keyErrors.active ? 'border-red-500 focus-visible:ring-red-500' : ''"
+                :disabled="inProgress"
                 required
-            >
+            />
         </template>
+
         <template v-if="requiredFields.memo !== null">
-            <p class="mb-2 font-weight-bold">
+            <p class="text-sm font-medium">
                 {{ t('common.memo_authority') }}
             </p>
-            <input
+            <Input
                 id="inputMemo"
                 v-model="memopk"
                 type="password"
-                class="form-control mb-3 small"
                 :placeholder="t('common.memo_authority_placeholder')"
+                :class="keyErrors.memo ? 'border-red-500 focus-visible:ring-red-500' : ''"
+                :disabled="inProgress"
                 required
-            >
+            />
         </template>
+
         <template v-if="requiredFields.owner !== null">
-            <ui-form-field>
-                <ui-checkbox
+            <label class="flex items-center gap-2 text-sm">
+                <Checkbox
                     v-model="includeOwner"
-                    value="1"
-                    unchecked-value="0"
+                    true-value="1"
+                    false-value="0"
                     input-id="incOwnerCB"
                 />
-                <label>{{ t('common.include_owner_check') }}</label>
-            </ui-form-field>
+                {{ t('common.include_owner_check') }}
+            </label>
             <div v-if="includeOwner == 1">
-                <input
+                <Input
                     id="inputOwner"
                     v-model="ownerpk"
                     type="password"
-                    class="form-control mb-3 small"
                     :placeholder="t('common.owner_authority_placeholder')"
+                    :class="keyErrors.owner ? 'border-red-500 focus-visible:ring-red-500' : ''"
+                    :disabled="inProgress"
                     required
-                >
+                />
             </div>
         </template>
 
-        <ui-grid>
-            <ui-grid-cell columns="12">
-                <ui-button
-                    outlined
-                    class="step_btn"
-                    @click="back"
-                >
-                    {{ t('common.back_btn') }}
-                </ui-button>
+        <div class="flex flex-wrap gap-2 pt-2">
+            <Button variant="outline" @click="back">
+                {{ t('common.back_btn') }}
+            </Button>
 
-                <span v-if="includeOwner == 1 && requiredFields.memo != null && requiredFields.active != null">
-                    <ui-button
-                        v-if="
-                            accountname !== ''
-                                && ownerpk !== ''
-                                && memopk !== ''
-                                && activepk !== ''
-                        "
-                        raised
-                        class="step_btn"
-                        type="submit"
-                        @click="next"
-                    >
-                        {{ t('common.next_btn') }}
-                    </ui-button>
-                    <ui-button
-                        v-else
-                        disabled
-                        class="step_btn"
-                        type="submit"
-                    >
-                        {{ t('common.next_btn') }}
-                    </ui-button>
-                </span>
-                <span v-else-if="includeOwner == 0 && requiredFields.memo != null && requiredFields.active != null">
-                    <ui-button
-                        v-if="
-                            accountname !== ''
-                                && memopk !== ''
-                                && activepk !== ''
-                        "
-                        raised
-                        class="step_btn"
-                        type="submit"
-                        @click="next"
-                    >
-                        {{ t('common.next_btn') }}
-                    </ui-button>
-                    <ui-button
-                        v-else
-                        disabled
-                        class="step_btn"
-                        type="submit"
-                    >
-                        {{ t('common.next_btn') }}
-                    </ui-button>
-                </span>
-                <span v-else>
-                    <ui-button
-                        disabled
-                        class="step_btn"
-                        type="submit"
-                    >
-                        {{ t('common.next_btn') }}
-                    </ui-button>
-                </span>
-            </ui-grid-cell>
-        </ui-grid>
+            <template v-if="includeOwner == 1 && requiredFields.memo != null && requiredFields.active != null">
+                <Button
+                    v-if="accountname !== '' && ownerpk !== '' && memopk !== '' && activepk !== ''"
+                    type="submit"
+                    :disabled="inProgress"
+                    @click="next"
+                >
+                    {{ t('common.next_btn') }}
+                </Button>
+                <Button v-else disabled type="submit">
+                    {{ t('common.next_btn') }}
+                </Button>
+            </template>
+            <template v-else-if="includeOwner == 0 && requiredFields.memo != null && requiredFields.active != null">
+                <Button
+                    v-if="accountname !== '' && memopk !== '' && activepk !== ''"
+                    type="submit"
+                    :disabled="inProgress"
+                    @click="next"
+                >
+                    {{ t('common.next_btn') }}
+                </Button>
+                <Button v-else disabled type="submit">
+                    {{ t('common.next_btn') }}
+                </Button>
+            </template>
+            <Button v-else disabled type="submit">
+                {{ t('common.next_btn') }}
+            </Button>
+        </div>
     </div>
 </template>

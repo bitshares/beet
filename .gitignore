@@ -13,6 +13,11 @@ Thumbs.db
 /app/app.js
 /app/modal.js
 /app/background.js
+/app/preload.js
+/app/preloadModal.js
+/app/preloadReceipt.js
+/app/error.js
+/app/doc.js
 /app/receipt.js
 /app/**/*.map
 /app/*.ttf
@@ -20,3 +25,4 @@ Thumbs.db
 /app/*.woff2
 /app/*.svg
 /app/*.eot
+/app/docs

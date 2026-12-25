@@ -23,28 +23,17 @@
 </script>
 
 <template>
-    <div class="top">
-        <ui-grid class="container-fluid">
-            <ui-grid-cell
-                class="smallHeader"
-                columns="6"
+    <div class="flex items-center justify-between w-full p-2">
+        <MainMenu />
+        <div class="flex items-center gap-2">
+            <img
+                class="h-8 w-8"
+                src="img/beet.png"
+                alt="Beet"
             >
-                <MainMenu />
-            </ui-grid-cell>
-
-            <ui-grid-cell
-                class="smallHeader"
-                columns="12"
-            >
-                <img
-                    class="logo-small"
-                    src="img/beet.png"
-                    alt
-                >
-                <h4 class="h4 beet-typo-small">
-                    Beet
-                </h4>
-            </ui-grid-cell>
-        </ui-grid>
+            <h4 class="text-base font-semibold">
+                Beet
+            </h4>
+        </div>
     </div>
 </template>

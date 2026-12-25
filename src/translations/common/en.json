@@ -1,4 +1,5 @@
 {
+    "account_already_added": "This account has already been added to this wallet.",
     "addAccount": {
         "none_selected": "No account selected!"
     },
@@ -7,10 +8,21 @@
         "reconnect": "Reconnect",
         "empty": "No balances in account",
         "connecting": "Connecting to blockchain",
-        "error": "Couldn't to connect to blockchain"
+        "error": "Couldn't to connect to blockchain",
+        "asset_name": "Asset",
+        "balance": "Balance"
     },
     "settings": {
-        "exit": "Exit settings menu"
+        "exit": "Exit settings menu",
+        "logoutTitle": "Auto-logout timeout",
+        "logoutDesc": "Set how long the wallet stays unlocked before automatically logging out.",
+        "removeTitle": "Remove account",
+        "removeDesc": "Accounts can be removed from this wallet. The wallet file is re-encrypted with the same password.",
+        "lastAccount": "Cannot delete the last account in a wallet.",
+        "wrongPassword": "Invalid password, please try again.",
+        "button": "Delete account",
+        "prompt": "Confirm your password below to irreversibly remove this account from your wallet.",
+        "removed": "Successfully deleted account from your wallet."
     },
     "start": {
         "wallet_name": "Wallet name",
@@ -27,16 +39,25 @@
         "transfer": "Token transfer request",
         "transferComplete": "Transaction `transfer` successfully broadcast.",
         "msgVerify": "Message verification",
-        "getAccount": "App requesting info regarding one of your accounts."
+        "getAccount": "App requesting info regarding one of your accounts.",
+        "restore": {
+            "decryptError": "Could not decrypt the backup file. Please check the password.",
+            "duplicate": "A wallet with the same name already exists.",
+            "invalidPassword": "Invalid password or corrupted backup file."
+        }
     },
     "recovery": {
         "decryptError": "Account recovery error!",
         "invalidPassword": "Invalid recovered wallet password",
-        "duplicate": "A wallet with the same name already exists, aborting wallet restoration" 
+        "duplicate": "A wallet with the same name already exists, aborting wallet restoration"
     },
     "raw": {
         "label": "Raw deep link page",
-        "promptFailure": "A Raw deeplink was rejected. If intended, navigate to the Raw link page and try again."
+        "promptFailure": "A Raw deeplink was rejected. If intended, navigate to the Raw link page and try again.",
+        "failed": "Raw deeplink failed.",
+        "desc": "This page processes incoming deeplink prompts without time-sensitive encryption.",
+        "exit": "Exit deeplink page",
+        "ready": "Ready for raw links!"
     },
     "totp": {
         "label": "Time-based one-time passwords",
@@ -51,7 +72,9 @@
         "save": "Save",
         "unsupported": "TOTP is not yet supported for this chain, sorry.",
         "warning": "Do not share the code above with anyone",
-        "inProgress": "A deeplink is being processed"
+        "inProgress": "A deeplink is being processed",
+        "notSupported": "This blockchain does not support TOTP deeplinks.",
+        "desc": "This page processes incoming deeplink prompts which have been encrypted in a time sensitive manner."
     },
     "opPermissions": {
         "title": {
@@ -72,20 +95,35 @@
             "upload": "Upload a QR image"
         },
         "scan": {
-            "title": "Scan a QR code with your webcam"
+            "title": "Scan a QR code with your webcam",
+            "again": "Try again",
+            "another": "Scan another",
+            "initFail": "Your webcam failed to initialize, please try again.",
+            "scanned": "QR code scanned!",
+            "switch": "Switch camera"
         },
         "drag": {
-            "title": "Drag and drop an image containing a QR code"
-        }, 
+            "title": "Drag and drop an image containing a QR code",
+            "error1": "Cross-origin images like this are unsupported.",
+            "error2": "Couldn't decode QR in image.",
+            "error3": "QR detection error",
+            "prompt": "DROP YOUR IMAGE HERE",
+            "successBtn": "Scan another image",
+            "successPrompt": "Successfully scanned image for QR"
+        },
         "upload": {
-            "title": "Upload an image file to scan for QR codes"
+            "title": "Upload an image file to scan for QR codes",
+            "another": "Upload another QR",
+            "detected": "QR detected in upload"
         },
         "exit": "Exit QR page",
         "back": "Back",
         "progress": "Processing QR code",
         "unsupported": "QR codes are not yet supported for this chain, sorry.",
         "promptSuccess": "Successfully broadcast QR scanned operation",
-        "promptFailure": "Something went wrong with the scanned QR"
+        "promptFailure": "Something went wrong with the scanned QR",
+        "notSupported": "This blockchain does not support QR codes.",
+        "prompt_success": "QR code processed successfully!"
     },
     "local": {
         "label": "Local file op scanner",
@@ -96,7 +134,9 @@
         "progress": "Processing local file",
         "unsupported": "Local file support isn't supported for this chain yet, sorry.",
         "promptSuccess": "Successfully broadcast scanned operation",
-        "promptFailure": "Something went wrong with the scanned file"
+        "promptFailure": "Something went wrong with the scanned file",
+        "notSupported": "This blockchain does not support local JSON files.",
+        "desc": "This page enables evaluating and broadcasting transactions from locally stored JSON files."
     },
     "actionBar": {
         "Home": "Home",
@@ -108,7 +148,24 @@
         "Settings": "Settings",
         "Backup": "Backup",
         "dapps": "DAAPs",
-        "Logout": "Logout"
+        "WWW": "Web Server",
+        "Logout": "Logout",
+        "SignMessage": "Sign Message",
+        "VerifyMessage": "Verify Message",
+        "Documentation": "Documentation"
+    },
+    "www": {
+        "label": "Local web server",
+        "description": "Allow web pages and applications on this computer to connect to Beet.",
+        "unsupported": "This blockchain does not support web requests.",
+        "chosen": "Selected blockchain: {chain}",
+        "ready": "SSL certificate ready.",
+        "prompt": "No SSL certificate available; the server will run over HTTP only.",
+        "yes": "online",
+        "no": "offline",
+        "init": "Start server",
+        "exit": "Stop server",
+        "loading": "Working..."
     },
     "popup": {
         "keywords": {
@@ -122,7 +179,14 @@
         "result": "View network result JSON",
         "details": "View details",
         "language": "Language",
-        "chainOperations": "Chain operations"
+        "chainOperations": "Chain operations",
+        "close": "Close",
+        "warning": {
+            "blockedAccount": "Warning: this request involves an account on the blockchain's blocked-account list.",
+            "serverError": "Warning: the blocked-account list could not be retrieved from the server."
+        },
+        "consoleLogs": "Console logs",
+        "copy": "Copy to clipboard"
     },
     "abHome": "Home",
     "abNew": "New",
@@ -227,5 +291,94 @@
     "backup_btn": "Download Backup",
     "backup_txt": "Click the 'Download Backup' button below to save an encrypted file with all your wallet keys. The backup file will be encrypted with your wallet password and you will need your password to import the backup to a new wallet installation.",
     "tooltip_lock": "Click to lock this wallet / logout and return to the wallet selection screen.",
-    "tooltip_refresh": "Reconnect to the blockchain and refresh the account balance"
+    "tooltip_refresh": "Reconnect to the blockchain and refresh the account balance",
+    "nodes": {
+        "label": "Change node",
+        "prompt": "Select a node to connect to",
+        "selectChain": "Blockchain",
+        "selectNode": "Node"
+    },
+    "securityWarning": {
+        "title": "OS keyring",
+        "text": "Your system keyring backend is {backend}. If it is unavailable, unlock material is held in app memory only."
+    },
+    "copied": "Saved!",
+    "yes": "Yes",
+    "no": "No",
+    "signMessage": {
+        "title": "Sign Message",
+        "desc": "Sign a text message with your blockchain account's private key.",
+        "messageLabel": "Message to sign",
+        "placeholder": "Enter the message you want to sign...",
+        "resultLabel": "Signed message (JSON)",
+        "signBtn": "Sign Message",
+        "clearBtn": "Clear"
+    },
+    "verifyMessage": {
+        "title": "Verify Message",
+        "desc": "Paste a signed message JSON below to verify its authenticity.",
+        "inputLabel": "Signed message JSON",
+        "placeholder": "Paste the signed message JSON here...",
+        "verifyBtn": "Verify Message",
+        "clearBtn": "Clear",
+        "valid": "Signature is valid",
+        "invalid": "Signature is invalid",
+        "failed": "Verification failed",
+        "missingFields": "Missing required fields: {fields}",
+        "parseError": "Invalid JSON format. Please paste a valid signed message."
+    },
+    "docs": {
+        "title": "Documentation",
+        "loading": "Loading...",
+        "error": "Failed to load page",
+        "nav": {
+            "home": "Home",
+            "features": "Features",
+            "security": "Security",
+            "deeplinks": "Deeplinks",
+            "deeplinksOverview": "Overview",
+            "totp": "TOTP Deeplink",
+            "raw": "Raw Deeplink",
+            "qr": "QR Code Deeplink",
+            "jsonFile": "JSON File Deeplink",
+            "chains": "Blockchains",
+            "chainBitshares": "BitShares",
+            "chainBitcoin": "Bitcoin",
+            "chainOverview": "Overview",
+            "chainOperations": "Operations",
+            "signMessage": "Sign Message",
+            "verifyMessage": "Verify Message",
+            "developerGuide": "Developer Guide",
+            "faq": "FAQ",
+            "troubleshooting": "Troubleshooting",
+            "blockchains": "Blockchains",
+            "totpBts": "TOTP - BitShares",
+            "rawBts": "Raw - BitShares",
+            "qrBts": "QR - BitShares",
+            "jsonFileBts": "JSON File - BitShares",
+            "webServer": "Web Server",
+            "webServerOverview": "Overview",
+            "webServerConnecting": "Connecting",
+            "webServerLinking": "Linking & Relinking",
+            "webServerApi": "API Requests",
+            "webServerMethods": "Methods",
+            "webServerInjection": "Injection",
+            "webServerExamples": "Examples"
+        }
+    },
+    "externalLink": {
+        "title": "You are leaving Beet",
+        "navigateTo": "You are about to open an external website in your default browser.",
+        "open": "Open link"
+    },
+    "backup_placeholder": "Backup file",
+    "close": "Close",
+    "table": {
+        "active": "Active",
+        "memoKey": "Memo Key",
+        "name": "Name",
+        "owner": "Owner"
+    },
+    "noImportOption": "No import option found",
+    "account_not_found": "Account not found. Please check the account name."
 }

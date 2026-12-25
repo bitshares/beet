@@ -1,5 +1,7 @@
 <script setup>
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../ui/button";
+    import { Alert, AlertDescription } from "../ui/alert";
+    import { Card, CardContent } from "../ui/card";
     import { onMounted, computed } from "vue";
     import { useI18n } from 'vue-i18n';
     import RendererLogger from "../../lib/RendererLogger";
@@ -64,8 +66,7 @@
     });
 
     function _clickedAllow() {
-        ipcRenderer.send(
-            "clickedAllow",
+        window.electron.clickedAllow(
             {
                 result: {success: true},
                 request: {id: props.request.id}
@@ -74,8 +75,7 @@
     }
 
     function _clickedDeny() {
-        ipcRenderer.send(
-            "clickedDeny",
+        window.electron.clickedDeny(
             {
                 result: {canceled: true},
                 request: {id: props.request.id}
@@ -85,46 +85,42 @@
 </script>
 
 <template>
-    <div style="padding:5px">
-        <p>
+    <div class="space-y-3 p-2 text-left">
+        <p class="text-sm font-medium">
             {{ props.payload.generic.message }}:
         </p>
 
-        <ui-list>
-            <ui-item
-                v-for="item in votePrompt"
-                :key="item"
-            >
-                <ui-item-text-content>
-                    {{ item }}
-                </ui-item-text-content>
-            </ui-item>
-        </ui-list>
+        <Card>
+            <CardContent class="p-2">
+                <ul class="space-y-1">
+                    <li
+                        v-for="item in votePrompt"
+                        :key="item"
+                        class="text-sm"
+                    >
+                        {{ item }}
+                    </li>
+                </ul>
+            </CardContent>
+        </Card>
 
-        <ui-alert
-            v-if="warning"
-            state="warning"
-        >
-            {{
-                warning === "serverError"
-                    ? t("operations.transfer.server_error")
-                    : t("operations.transfer.detected_scammer")
-            }}
-        </ui-alert>
+        <Alert v-if="warning">
+            <AlertDescription>
+                {{
+                    warning === "serverError"
+                        ? t("operations.transfer.server_error")
+                        : t("operations.transfer.detected_scammer")
+                }}
+            </AlertDescription>
+        </Alert>
 
-        <ui-button
-            raised
-            style="margin-right:5px"
-            @click="_clickedAllow()"
-        >
-            {{ acceptText }}
-        </ui-button>
-
-        <ui-button
-            outlined
-            @click="_clickedDeny()"
-        >
-            {{ rejectText }}
-        </ui-button>
+        <div class="flex gap-2">
+            <Button @click="_clickedAllow()">
+                {{ acceptText }}
+            </Button>
+            <Button variant="outline" @click="_clickedDeny()">
+                {{ rejectText }}
+            </Button>
+        </div>
     </div>
 </template>

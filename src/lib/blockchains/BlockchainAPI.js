@@ -1,4 +1,5 @@
-import store from "../../store";
+import { pinia } from "../../stores/index.js";
+import { useSettingsStore } from "../../stores/settingsStore.js";
 import {formatAsset, humanReadableFloat} from "../assetUtils";
 import RendererLogger from "../RendererLogger";
 import * as Actions from '../Actions';
@@ -79,7 +80,7 @@ export default class BlockchainAPI {
         this._isConnectedToNode = node;
         this._isConnected = true;
         this._isConnectingInProgress = false;
-        store.dispatch("SettingsStore/setNode", {
+        useSettingsStore(pinia).setNode({
             chain: this._config.identifier,
             node: node
         });
@@ -221,6 +222,9 @@ export default class BlockchainAPI {
     _verifyAccountAndKey(accountName, publicKey, permission = null) {
         return new Promise((resolve, reject) => {
             this.getAccount(accountName).then(account => {
+                if (!account) {
+                    return reject({ key: "account_not_found" });
+                }
                 account.active.public_keys.forEach((key) => {
                     if (key[0] == publicKey) {
                         resolve({
@@ -279,6 +283,10 @@ export default class BlockchainAPI {
         } catch (error) {
           console.log(`getAccount: ${error}`);
           return;
+        }
+
+        if (!account) {
+          throw { key: "account_not_found" };
         }
 
         let required = this.getSignUpInput();
@@ -594,7 +602,7 @@ export default class BlockchainAPI {
      * Placeholder for retrieving a blockchain explorer URL
      * @returns {String}
      */
-    getExplorer(account) {
+    getExplorer(account, chain) {
         return false;
     }
 

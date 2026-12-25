@@ -1,9 +1,10 @@
 <script setup>
+    import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible";
+    import { Textarea } from "./ui/textarea";
     import { computed, watchEffect, ref } from "vue";
-    import { ipcRenderer } from 'electron';
     import queryString from "query-string";
     import { useI18n } from 'vue-i18n';
-    import getBlockchainAPI from "../lib/blockchains/blockchainFactory";
+    import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
 
     import * as Actions from '../lib/Actions';
 
@@ -19,13 +20,13 @@
     const { t } = useI18n({ useScope: 'global' });
 
     function handleProp(target) {
-        if (!global || !global.location || !global.location.search) {
+        if (!window || !window.location || !window.location.search) {
             return '';
         }
 
         let qs;
         try {
-            qs = queryString.parse(global.location.search);
+            qs = queryString.parse(window.location.search);
         } catch (error) {
             console.log(error);
             return;
@@ -57,9 +58,9 @@
     watchEffect(() => {
         const id = handleProp('id');
 
-        ipcRenderer.send(`get:prompt:${id}`);
+        window.electron.getPrompt(id);
 
-        ipcRenderer.on(`respond:prompt:${id}`, (event, data) => {
+        window.electron.onPrompt(id, (data) => {
             if (data.type) {
                 type.value = data.type;
             }
@@ -103,19 +104,35 @@
         });
     })
 
-    let chainOperations = computed(() => {
+    let chainOperations = ref([]);
+    watchEffect(async () => {
         let thisType = type.value ?? payload.value?.type;
         if (thisType !== Actions.REQUEST_LINK) {
-            return [];
+            chainOperations.value = [];
+            return;
         }
 
-        let thisChain = chain.value ?? request.value.chain;
-        let thisRequest = request.value ?? payload.value.request;
+        let thisChain = chain.value ?? request.value?.chain;
+        let thisRequest = request.value ?? payload.value?.request;
+        if (!thisChain || !thisRequest) {
+            chainOperations.value = [];
+            return;
+        }
 
-        let types = getBlockchainAPI(thisChain).getOperationTypes();
+        let types = [];
+        try {
+            const response = await blockchainRequest({
+                methods: ["getOperationTypes"],
+                chain: thisChain
+            });
+            types = response.getOperationTypes || [];
+        } catch (error) {
+            console.log(error);
+        }
+
         if (!thisRequest.injectables || !thisRequest.injectables.length) {
             // All operations are required
-            return types.map(type => {
+            chainOperations.value = types.map(type => {
                 return {
                     text: !type.id === type.method
                         ? `${type.id}: ${type.method.replaceAll("_", " ")}`
@@ -123,6 +140,7 @@
                     tooltip: t(`operations.injected.BTS.${type.method}.tooltip`)
                 }
             });
+            return;
         }
 
         let injectChips = [];
@@ -138,162 +156,122 @@
                     text: `${foundCurrent.id}: ` + t(`operations.injected.BTS.${foundCurrent.method}`),
                     tooltip: t(`operations.injected.BTS.${foundCurrent.method}.tooltip`)
                 })
-            }   
+            }
         }
         if (!injectChips || !injectChips.length) {
             // Avoid rendering warning
             console.log('No valid operations found, skipping chain operations');
-            return null;
+            chainOperations.value = null;
+            return;
         }
-        return injectChips;
+        chainOperations.value = injectChips;
     });
 </script>
 
 <template>
     <div
         v-if="type && type !== '' && request"
-        style="overflow-y: auto; width: 750px;"
+        class="w-full overflow-y-auto p-2 text-left"
     >
-        <ui-collapse
-            with-icon
-            ripple
-            model-value="{{True}}"
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.preview') }}</div>
-            </template>
-            <LinkRequestPopup
-                v-if="type === Actions.REQUEST_LINK && request && accounts"
-                :request="request"
-                :accounts="accounts"
-                :existing-links="existingLinks"
-            />
-            <ReLinkRequestPopup
-                v-else-if="type === Actions.REQUEST_RELINK && request && accounts"
-                :request="request"
-                :accounts="accounts"
-            />
-            <IdentityRequestPopup
-                v-else-if="type === Actions.GET_ACCOUNT && request && accounts"
-                :request="request"
-                :accounts="accounts"
-            />
-            <GenericRequestPopup
-                v-else-if="type === Actions.VOTE_FOR && request && payload"
-                :request="request"
-                :payload="payload"
-            />
-            <SignMessageRequestPopup
-                v-else-if="
-                    (type === Actions.SIGN_MESSAGE || type === Actions.SIGN_NFT)
-                        && request && accounts
-                "
-                :request="request"
-                :accounts="accounts"
-            />
-            <TransferRequestPopup
-                v-else-if="
-                    type === Actions.TRANSFER
-                        && request
-                        && chain
-                        && accountName
-                        && target
-                        && toSend
-                "
-                :request="request"
-                :chain="chain"
-                :account-name="accountName"
-                :target="target"
-                :warning="warning"
-                :to-send="toSend"
-            />
-            <div
-                v-else-if="
-                    (type === Actions.REQUEST_SIGNATURE || type === Actions.INJECTED_CALL)
-                        && request
-                        && visualizedParams
-                        && visualizedAccount
-                "
-                style="overflow-y: auto; padding-right: 25px;"
-            >
-                <TransactionRequestPopup
+        <Collapsible default-open class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.preview') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <LinkRequestPopup
+                    v-if="type === Actions.REQUEST_LINK && request && accounts"
                     :request="request"
-                    :visualized-params="visualizedParams"
-                    :visualized-account="visualizedAccount"
+                    :accounts="accounts"
+                    :existing-links="existingLinks"
                 />
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            v-if="type === Actions.REQUEST_LINK && chainOperations"
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.chainOperations') }}</div>
-            </template>
-            <div style="overflow-y: auto; max-height: 200px;">
-                <ui-list :type="2">
-                    <ui-item
-                        v-for="item in chainOperations"
-                        :key="'ui-tooltip-' + chainOperations.indexOf(item)"
+                <ReLinkRequestPopup
+                    v-else-if="type === Actions.REQUEST_RELINK && request && accounts"
+                    :request="request"
+                    :accounts="accounts"
+                />
+                <IdentityRequestPopup
+                    v-else-if="type === Actions.GET_ACCOUNT && request && accounts"
+                    :request="request"
+                    :accounts="accounts"
+                />
+                <GenericRequestPopup
+                    v-else-if="type === Actions.VOTE_FOR && request && payload"
+                    :request="request"
+                    :payload="payload"
+                />
+                <SignMessageRequestPopup
+                    v-else-if="(type === Actions.SIGN_MESSAGE || type === Actions.SIGN_NFT) && request && accounts"
+                    :request="request"
+                    :accounts="accounts"
+                />
+                <TransferRequestPopup
+                    v-else-if="type === Actions.TRANSFER && request && chain && accountName && target && toSend"
+                    :request="request"
+                    :chain="chain"
+                    :account-name="accountName"
+                    :target="target"
+                    :warning="warning"
+                    :to-send="toSend"
+                />
+                <div
+                    v-else-if="(type === Actions.REQUEST_SIGNATURE || type === Actions.INJECTED_CALL) && request && visualizedParams && visualizedAccount"
+                    class="overflow-y-auto pr-6"
+                >
+                    <TransactionRequestPopup
+                        :request="request"
+                        :visualized-params="visualizedParams"
+                        :visualized-account="visualizedAccount"
+                        :warning="warning"
+                    />
+                </div>
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible v-if="type === Actions.REQUEST_LINK && chainOperations && chainOperations.length" class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.chainOperations') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+                <div class="max-h-[200px] space-y-1 overflow-y-auto pl-4">
+                    <div
+                        v-for="(item, index) in chainOperations"
+                        :key="'chain-op-' + index"
                     >
-                        <ui-item-text-content>
-                            <ui-item-text1>{{ item.text }}</ui-item-text1>
-                            <ui-item-text2 style="overflow-wrap:break-word;">
-                                {{ item.tooltip }}
-                            </ui-item-text2>
-                        </ui-item-text-content>
-                    </ui-item>
-                </ui-list>
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            v-if="moreRequest"
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.request') }}</div>
-            </template>
-            <div>
-                <ui-textfield
-                    v-model="moreRequest"
-                    input-type="textarea"
-                    fullwidth
-                    disabled
-                    rows="8"
-                />
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            v-if="payload"
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.payload') }}</div>
-            </template>
-            <div>
-                <ui-textfield
-                    v-model="payload"
-                    input-type="textarea"
-                    fullwidth
-                    disabled
-                    rows="8"
-                />
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.abSettings') }}</div>
-            </template>
-            <langSelect location="prompt" />
-        </ui-collapse>
+                        <div class="text-sm font-medium">{{ item.text }}</div>
+                        <div class="text-xs text-muted-foreground break-words">{{ item.tooltip }}</div>
+                    </div>
+                </div>
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible v-if="moreRequest" class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.request') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <Textarea v-model="moreRequest" disabled rows="8" />
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible v-if="payload" class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.payload') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <Textarea v-model="payload" disabled rows="8" />
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.abSettings') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <langSelect location="prompt" />
+            </CollapsibleContent>
+        </Collapsible>
     </div>
-    <div v-else>
+    <div v-else class="p-4 text-left">
         Error: Unable to load prompt.
     </div>
 </template>

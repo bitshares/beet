@@ -1,42 +1,74 @@
 <script setup>
-    import { computed, inject, onMounted, watchEffect, ref } from "vue";
-    import getBlockchainAPI from "../lib/blockchains/blockchainFactory";
+    import { useWalletStore } from "../stores/walletStore.js";
+    const walletStore = useWalletStore();
+    import { useAccountStore } from "../stores/accountStore.js";
+    const accountStore = useAccountStore();
+    import { computed, inject, onMounted, watch, ref } from "vue";
 
     import Balances from "./balances";
     import AccountDetails from "./account-details";
     import AccountSelect from "./account-select";
-
-    import store from '../store/index';
+    import { blockchainRequest } from '../lib/blockchainRequestHelper.js';
 
     const emitter = inject('emitter');
 
     let selectedAccount = computed(() => {
-        if (!store.state.WalletStore.isUnlocked) {
+        if (!walletStore.isUnlocked) {
             return;
         }
-        return store.getters["AccountStore/getCurrentSafeAccount"]()
+        return accountStore.getCurrentSafeAccount()
     })
 
-    let lastBlockchain = ref(null);
-    let blockchain = ref();
-    watchEffect(() => {
-        if (selectedAccount.value) {
-            if (!lastBlockchain.value) {
-                console.log("new account selected")
-                lastBlockchain.value = selectedAccount.value.chain;
-                blockchain.value = getBlockchainAPI(selectedAccount.value.chain);
-            } else {
-                if (lastBlockchain.value !== selectedAccount.value.chain) {
-                    console.log("account with different blockchain selected")
-                    lastBlockchain.value = selectedAccount.value.chain;
-                    blockchain.value = null;
-                    blockchain.value = getBlockchainAPI(selectedAccount.value.chain);
-                } else {
-                    console.log("account with same blockchain selected")
+    let explorer = ref('');
+    let accessType = ref('');
+    let balances = ref([]);
+    let isConnected = ref(false);
+    let isConnecting = ref(false);
+    let fetchQty = ref(1);
+
+    /**
+     * Fetch explorer link, access type and balances from the main process.
+     * @param {Object} account
+     */
+    async function lookupBlockchain(account) {
+        isConnecting.value = true;
+        isConnected.value = false;
+        balances.value = [];
+
+        try {
+            const response = await blockchainRequest({
+                methods: ['getExplorer', 'getAccessType', 'getBalances'],
+                chain: account.chain,
+                account: account,
+                accountname: account.accountName
+            });
+
+            if (response) {
+                if (response.getExplorer !== undefined) {
+                    explorer.value = response.getExplorer;
+                }
+                if (response.getAccessType !== undefined) {
+                    accessType.value = response.getAccessType;
+                }
+                if (response.getBalances) {
+                    balances.value = response.getBalances;
+                    isConnected.value = true;
                 }
             }
+        } catch (error) {
+            console.log(error);
+            isConnected.value = false;
+        } finally {
+            isConnecting.value = false;
         }
-    })
+    }
+
+    watch([selectedAccount, fetchQty], async ([account]) => {
+        if (!account) {
+            return;
+        }
+        await lookupBlockchain(account);
+    }, { immediate: true });
 
     /**
      * Set the initial menu value
@@ -55,11 +87,14 @@
         <span v-if="selectedAccount">
             <AccountDetails
                 :account="selectedAccount"
-                :blockchain="blockchain"
+                :explorer="explorer"
+                :access-type="accessType"
             />
             <Balances
-                :account="selectedAccount"
-                :blockchain="blockchain"
+                :balances="balances"
+                :is-connected="isConnected"
+                :is-connecting="isConnecting"
+                @refresh="fetchQty++"
             />
         </span>
     </span>

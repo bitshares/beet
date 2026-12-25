@@ -3,11 +3,11 @@
     "content": "Contenu"
   },
   "receipt": {
-    "id": "ID de transaction : { resultID }",
-    "block": "Numéro de bloc : { resultBlockNum }",
-    "trxNum": "Numéro de transaction : { resultTrxNum }",
-    "expiration": "Expiration : { resultExpiration }",
-    "signatures": "Signatures : { resultSignatures }"
+    "id": "ID de transaction : {resultID}",
+    "block": "Numéro de bloc : {resultBlockNum}",
+    "trxNum": "Numéro de transaction : {resultTrxNum}",
+    "expiration": "Expiration : {resultExpiration}",
+    "signatures": "Signatures : {resultSignatures}"
   },
   "link": {
     "title": "Demande de lien de compte",
@@ -51,7 +51,7 @@
     "to": "Destinataire",
     "amount": "Montant",
     "memo": "Note",
-    "request": "Application : '{appName}' de '{origin}' souhaite lancer un transfert depuis { chain } :{ accountName }.",
+    "request": "Application : '{appName}' de '{origin}' souhaite lancer un transfert depuis {chain} :{accountName}.",
     "request_cta": "Voulez-vous l'exécuter ?",
     "accept_btn": "Signe",
     "reject_btn": "Ignorer",
@@ -66,7 +66,7 @@
       "result": "La signature brute suivante a été approuvée :"
     },
     "loading": "Chargement des détails de la transaction depuis la blockchain, veuillez patienter.",
-    "request": "Application : '{appName}' de '{origin}' a soumis la transaction suivante pour le compte { chain } :{ accountName }.",
+    "request": "Application : '{appName}' de '{origin}' a soumis la transaction suivante pour le compte {chain} :{accountName}.",
     "summary": "Cette transaction contient {numOps} opérations, vous pouvez les parcourir ci-dessous.",
     "summary_single": "Cette transaction contient une seule opération, vous pouvez la parcourir ci-dessous.",
     "request_cta": "Voulez-vous l'exécuter ?",
@@ -86,7 +86,7 @@
   "vote": {
     "title": "Demande de vote",
     "result": "Résultat du vote",
-    "request": "Application : '{appName}' de '{origin}' souhaite que vous votiez pour l'{entity} suivante avec le compte { chain } :{ accountName }",
+    "request": "Application : '{appName}' de '{origin}' souhaite que vous votiez pour l'{entity} suivante avec le compte {chain} :{accountName}",
     "request_cta": "",
     "accept_btn": "Approuver",
     "reject_btn": "Ignorer"
@@ -94,7 +94,7 @@
   "message": {
     "title": "Signer la demande de message",
     "result": "Résultat du message de signature",
-    "request": "Application : '{appName}' de '{origin}' souhaite que vous signiez le texte suivant avec le compte { chain } :{ accountName }",
+    "request": "Application : '{appName}' de '{origin}' souhaite que vous signiez le texte suivant avec le compte {chain} :{accountName}",
     "request_cta": "",
     "accept_btn": "Approuver",
     "reject_btn": "Ignorer"

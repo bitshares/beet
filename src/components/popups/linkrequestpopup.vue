@@ -1,5 +1,6 @@
 <script setup>
-    import { ipcRenderer } from 'electron';
+    import { Button } from "../ui/button";
+    import { Select } from "../ui/select";
     import { ref, onMounted, computed } from "vue";
     import RendererLogger from "../../lib/RendererLogger";
     import {formatChain, formatAccount} from "../../lib/formatter";
@@ -77,8 +78,7 @@
     function _clickedAllow() {
         let approvedAccount = props.accounts[chosenAccount.value];
 
-        ipcRenderer.send(
-            "clickedAllow",
+        window.electron.clickedAllow(
             {
                 result: {
                     name: approvedAccount.accountName,
@@ -93,8 +93,7 @@
     }
 
     function _clickedDeny() {
-        ipcRenderer.send(
-            "clickedDeny",
+        window.electron.clickedDeny(
             {
                 result: {canceled: true},
                 request: {id: props.request.id}
@@ -104,72 +103,42 @@
 </script>
 
 <template>
-    <div style="padding:5px">
-        <div v-tooltip="t('operations.link.request_tooltip')">
+    <div class="space-y-3 p-2 text-left">
+        <div v-tooltip="t('operations.link.request_tooltip')" class="text-sm">
             {{ requestText }}
         </div>
-        <br>
-        <div v-if="existingLinks.length > 0">
+
+        <div v-if="existingLinks.length > 0" class="text-sm">
             {{ secondText }}
         </div>
-        <br>
+
         <div v-if="accountOptions && accountOptions.length > 0">
-            <select
+            <Select
                 id="account_select"
                 v-model="chosenAccount"
-                class="form-control mb-3"
-                required
-            >
-                <option
-                    selected
-                    disabled
-                    value=""
-                >
-                    {{ t('operations.link.account_select') }}
-                </option>
-                <option
-                    v-for="account in accountOptions"
-                    :key="account.value"
-                    :value="account.value"
-                >
-                    <span>
-                        {{ account.label }}
-                    </span>
-                </option>
-            </select>
+                :options="accountOptions"
+                :placeholder="t('operations.link.account_select')"
+            />
         </div>
-        <div v-else>
+        <div v-else class="text-sm text-muted-foreground">
             {{ t('operations.link.account_missing') }}
         </div>
-        <br>
-        <div v-if="chosenAccount == -1">
-            <ui-button
-                style="margin-right:5px"
-                disabled
-            >
+
+        <div v-if="chosenAccount == -1" class="flex gap-2">
+            <Button disabled>
                 {{ t('operations.link.accept_btn') }}
-            </ui-button>
-            <ui-button
-                raised
-                @click="_clickedDeny()"
-            >
+            </Button>
+            <Button variant="outline" @click="_clickedDeny()">
                 {{ t('operations.link.reject_btn') }}
-            </ui-button>
+            </Button>
         </div>
-        <div v-else>
-            <ui-button
-                raised
-                style="margin-right:5px"
-                @click="_clickedAllow()"
-            >
+        <div v-else class="flex gap-2">
+            <Button @click="_clickedAllow()">
                 {{ t('operations.link.accept_btn') }}
-            </ui-button>
-            <ui-button
-                raised
-                @click="_clickedDeny()"
-            >
+            </Button>
+            <Button variant="outline" @click="_clickedDeny()">
                 {{ t('operations.link.reject_btn') }}
-            </ui-button>
+            </Button>
         </div>
     </div>
 </template>

@@ -1,9 +1,11 @@
 <script setup>
-    import {ref, inject, computed} from "vue";
+    import { Button } from "../../ui/button";
+    import { Input } from "../../ui/input";
+    import {ref, inject, watchEffect} from "vue";
     const emitter = inject('emitter');
     import { useI18n } from 'vue-i18n';
     const { t } = useI18n({ useScope: 'global' });
-    import getBlockchainAPI from "../../../lib/blockchains/blockchainFactory";
+    import { blockchainRequest } from "../../../lib/blockchainRequestHelper.js";
 
     const props = defineProps({
         chain: {
@@ -16,12 +18,22 @@
     let address = ref("");
     let activepk = ref("");
 
-    let requiredFields = computed(() => {
+    let requiredFields = ref({ active: null, memo: null, owner: null });
+    watchEffect(async () => {
         if (!props.chain) {
-            return null;
+            return;
         }
-        let blockchain = getBlockchainAPI(props.chain);
-        return blockchain.getSignUpInput();
+        try {
+            const response = await blockchainRequest({
+                methods: ["getSignUpInput"],
+                chain: props.chain
+            });
+            if (response.getSignUpInput) {
+                requiredFields.value = response.getSignUpInput;
+            }
+        } catch (error) {
+            console.log(error);
+        }
     });
 
     function back() {
@@ -30,19 +42,30 @@
 
     async function next() {
 
-        let blockchain = getBlockchainAPI(props.chain);
         let authorities = {};
         if (requiredFields.value.active != null) {
             authorities.active = activepk.value;
         }
 
-        let account;
+        let response;
         try {
-            account = await blockchain.verifyAccount(address.value, authorities);
+            response = await blockchainRequest({
+                methods: ["verifyAccount"],
+                accountname: address.value,
+                chain: props.chain,
+                authorities: authorities
+            });
         } catch (error) {
             console.error(error)
             return;
         }
+
+        if (!response || response.verifyAccountError || !response.verifyAccount) {
+            console.error(response ? response.verifyAccountError : 'No response');
+            return;
+        }
+
+        const account = response.verifyAccount;
 
         emitter.emit('accounts_to_import', [{
             account: {
@@ -56,62 +79,49 @@
 </script>
 
 <template>
-    <div id="step2">
-        <p class="mb-2 font-weight-bold">
+    <div id="step2" class="space-y-3">
+        <p class="text-sm font-medium">
             {{ t('common.address_name', { 'chain' : chain}) }}
         </p>
-        <input
+        <Input
             id="inputAccount"
             v-model="address"
             type="text"
-            class="form-control mb-3"
             :placeholder="t('common.address_name', { 'chain' : chain})"
             required
-        >
-        <p class="my-3 font-weight-normal">
+        />
+
+        <p class="text-sm">
             {{ t('common.keys_cta') }}
         </p>
+
         <template v-if="requiredFields.public !== null">
-            <p class="mb-2 font-weight-bold">
+            <p class="text-sm font-medium">
                 {{ t('common.public_authority') }}
             </p>
-            <input
+            <Input
                 id="inputActive"
                 v-model="activepk"
                 type="password"
-                class="form-control mb-3 small"
                 :placeholder="t('common.public_authority_placeholder')"
                 required
-            >
+            />
         </template>
-        <ui-grid>
-            <ui-grid-cell columns="12">
-                <ui-button
-                    outlined
-                    class="step_btn"
-                    @click="back"
-                >
-                    {{ t('common.back_btn') }}
-                </ui-button>
 
-                <ui-button
-                    v-if="address !== ''"
-                    raised
-                    class="step_btn"
-                    type="submit"
-                    @click="next"
-                >
-                    {{ t('common.next_btn') }}
-                </ui-button>
-                <ui-button
-                    v-else
-                    disabled
-                    class="step_btn"
-                    type="submit"
-                >
-                    {{ t('common.next_btn') }}
-                </ui-button>
-            </ui-grid-cell>
-        </ui-grid>
+        <div class="flex flex-wrap gap-2 pt-2">
+            <Button variant="outline" @click="back">
+                {{ t('common.back_btn') }}
+            </Button>
+            <Button
+                v-if="address !== ''"
+                type="submit"
+                @click="next"
+            >
+                {{ t('common.next_btn') }}
+            </Button>
+            <Button v-else disabled type="submit">
+                {{ t('common.next_btn') }}
+            </Button>
+        </div>
     </div>
 </template>

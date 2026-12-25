@@ -31,7 +31,8 @@ module.exports = env => {
         "balm-ui-css": "balm-ui/dist/balm-ui.css",
         vue$: 'vue/dist/vue.min.js',
         env: path.resolve(__dirname, `../config/env_${env}.json`),
-        '~': path.resolve(__dirname, '../src/')
+        '~': path.resolve(__dirname, '../src/'),
+        '@': path.resolve(__dirname, '../src/')
       }
     },
     devtool: "source-map",
@@ -70,7 +71,7 @@ module.exports = env => {
         },
         {
           test: /\.css$/i,
-          use: ["style-loader", "css-loader"]
+          use: ["style-loader", "css-loader", "postcss-loader"]
         },
         {
           test: /\.s[ac]ss$/i,

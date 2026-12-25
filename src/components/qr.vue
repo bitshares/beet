@@ -1,19 +1,23 @@
 <script setup>
-    import { ref, computed, inject } from 'vue';
+    import { Button } from "../components/ui/button";
+    import { Card, CardContent } from "../components/ui/card";
+    import { Progress } from "../components/ui/progress";
+    import { useWalletStore } from "../stores/walletStore.js";
+    const walletStore = useWalletStore();
+    import { useAccountStore } from "../stores/accountStore.js";
+    const accountStore = useAccountStore();
+    import { useSettingsStore } from "../stores/settingsStore.js";
+    const settingsStore = useSettingsStore();
+    import { ref, computed, inject, watchEffect } from 'vue';
     import { useI18n } from 'vue-i18n';
-    import { ipcRenderer } from "electron";
-    import { v4 as uuidv4 } from 'uuid';
 
     import AccountSelect from "./account-select";
     import Operations from "./blockchains/operations";
     import QRDrag from "./qr/Drag";
     import QRScan from "./qr/Scan";
     import QRUpload from "./qr/Upload";
-    import * as Actions from '../lib/Actions';
 
-    import { injectedCall } from '../lib/apiUtils.js';
-    import getBlockchainAPI from "../lib/blockchains/blockchainFactory";
-    import store from '../store/index';
+    import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
 
     const { t } = useI18n({ useScope: 'global' });
     const emitter = inject('emitter');
@@ -24,77 +28,33 @@
 
     emitter.on('detectedQR', async (data) => {
         qrInProgress.value = true;
-        // check if valid operation in QR code
-        let refChain = store.getters['AccountStore/getChain'];
-        let blockchain = getBlockchainAPI(refChain);
 
-        let qrTX;
+        let response;
         try {
-            qrTX = await blockchain.handleQR(data);
+            response = await blockchainRequest({
+                methods: ["processQR"],
+                chain: accountStore.getChain,
+                qrChoice: qrChoice.value,
+                qrData: data,
+                allowedOperations: settingsRows.value || []
+            });
         } catch (error) {
             console.log(error);
-            ipcRenderer.send("notify", t("common.qr.promptFailure"));
             qrInProgress.value = false;
+            window.electron.notify(t("common.qr.promptFailure"));
             return;
         }
 
-        if (!qrTX) {
-            console.log("Couldn't process scanned QR code, sorry.")
-            ipcRenderer.send("notify", t("common.qr.promptFailure"));
+        if (!response || !response.processQR) {
+            console.log("QR code was not processed");
             qrInProgress.value = false;
+            window.electron.notify(t("common.qr.promptFailure"));
             return;
         }
 
-        let authorizedUse = false;
-        for (let i = 0; i < qrTX.operations.length; i++) {
-            let operation = qrTX.operations[i];
-            if (settingsRows.value && settingsRows.value.includes(operation[0])) {
-                authorizedUse = true;
-                break;
-            }
-        }
-
-        if (!authorizedUse) {
-            console.log(`Unauthorized QR use of ${refChain} blockchain operation`);
-            ipcRenderer.send("notify", t("common.qr.promptFailure"));
-            qrInProgress.value = false;
-            return;
-        }
-
+        console.log(response.processQR);
         isValidQR.value = true;
-        console.log('Authorized use of QR codes');
-
-        let apiobj = {
-            type: Actions.INJECTED_CALL,
-            id: await uuidv4(),
-            payload: {
-                origin: 'localhost',
-                appName: 'qr',
-                browser: qrChoice.value,
-                params: qrTX.toObject(),
-                chain: refChain
-            }
-        }
-
-        let status;
-        try {
-            status = await injectedCall(apiobj, blockchain);
-        } catch (error) {
-            console.log(error)
-            ipcRenderer.send("notify", t("common.qr.promptFailure"));
-            qrInProgress.value = false;
-            return;
-        }
-
-        if (!status || !status.result || status.result.isError || status.result.canceled) {
-            console.log("Issue occurred in approved prompt");
-            ipcRenderer.send("notify", t("common.qr.promptFailure"));
-            qrInProgress.value = false;
-            return;
-        }
-
-        console.log(status);
-        ipcRenderer.send("notify", t("common.qr.prompt_success"));
+        window.electron.notify(t("common.qr.prompt_success"));
         qrInProgress.value = false;
     });
 
@@ -124,12 +84,12 @@
     }
 
     let settingsRows = computed(() => { // last approved operation rows for this chain
-        if (!store.state.WalletStore.isUnlocked) {
+        if (!walletStore.isUnlocked) {
             return;
         }
 
-        let chain = store.getters['AccountStore/getChain']
-        let rememberedRows = store.getters['SettingsStore/getChainPermissions'](chain);
+        let chain = accountStore.getChain
+        let rememberedRows = settingsStore.getChainPermissions(chain);
         if (!rememberedRows || !rememberedRows.length) {
             return [];
         }
@@ -137,24 +97,41 @@
         return rememberedRows;
     });
 
-    let supportsQR = computed(() => {
-        let chain = store.getters['AccountStore/getChain'];
-        return getBlockchainAPI(chain).supportsQR();
+    let supportsQR = ref(false);
+    watchEffect(async () => {
+        let chain = accountStore.getChain;
+        if (!chain) return;
+        try {
+            const response = await blockchainRequest({
+                methods: ["supportsQR"],
+                chain: chain
+            });
+            supportsQR.value = !!response.supportsQR;
+        } catch (error) {
+            console.log(error);
+            supportsQR.value = false;
+        }
     });
 
-    function setScope(newValue) {
+    async function setScope(newValue) {
         opPermissions.value = newValue;
         if (newValue === 'AllowAll') {
             selectedRows.value = true;
-            let chain = store.getters['AccountStore/getChain'];
-            let types = getBlockchainAPI(chain).getOperationTypes();
-            store.dispatch(
-                "SettingsStore/setChainPermissions",
-                {
-                    chain: chain,
-                    rows: types.map(type => type.id)
-                }
-            );
+            let chain = accountStore.getChain;
+            let types = [];
+            try {
+                const response = await blockchainRequest({
+                    methods: ["getOperationTypes"],
+                    chain: chain
+                });
+                types = response.getOperationTypes || [];
+            } catch (error) {
+                console.log(error);
+            }
+            settingsStore.setChainPermissions({
+                chain: chain,
+                rows: types.map(type => type.id)
+            });
         }
     }
 
@@ -163,131 +140,84 @@
 <template>
     <div
         v-if="settingsRows"
-        class="bottom p-0"
+        class="flex flex-col items-center w-full p-4"
     >
-        <span v-if="supportsQR">
-            <span v-if="qrInProgress">
-                <p>
-                    {{ t('common.qr.progress') }}
-                </p>
-                <ui-spinner active />
-            </span>
-            <span v-else>
-                <AccountSelect />
-                <p
-                    v-if="!opPermissions"
-                    style="marginBottom:0px;"
-                >
-                    {{ t('common.qr.label') }}
-                </p>
-                <ui-card
-                    v-if="!selectedRows"
-                    v-shadow="3"
-                    outlined
-                    style="marginTop: 5px;"
-                >
-                    <span v-if="!opPermissions">
-                        <p>
-                            {{ t('common.opPermissions.title.qr') }}
-                        </p>
-                        <ui-button
-                            raised
-                            style="margin-right:5px; margin-bottom: 5px;"
-                            @click="setScope('Configure')"
-                        >
-                            {{ t('common.opPermissions.yes') }}
-                        </ui-button>
-                        <ui-button
-                            raised
-                            style="margin-right:5px; margin-bottom: 5px;"
-                            @click="setScope('AllowAll')"
-                        >
-                            {{ t('common.opPermissions.no') }}
-                        </ui-button>
-                    </span>
-                    <span v-else-if="opPermissions == 'Configure' && !selectedRows">
-                        <Operations />
-                    </span>
-                </ui-card>
-            </span>
+        <div class="w-full max-w-md space-y-3">
+            <template v-if="supportsQR">
+                <template v-if="qrInProgress">
+                    <p class="text-sm">{{ t('common.qr.progress') }}</p>
+                    <Progress indeterminate />
+                </template>
+                <template v-else>
+                    <AccountSelect />
 
-            
-            <span v-if="opPermissions && settingsRows && selectedRows">
-                <span v-if="qrChoice && qrChoice === 'Scan'">
-                    <QRScan />
-                    <br>
-                    <ui-button @click="undoQRChoice()">
-                        {{ t('common.qr.back') }}
-                    </ui-button>
-                </span>
-                <span v-else-if="qrChoice && qrChoice === 'Drag'">
-                    <QRDrag />
-                    <br>
-                    <ui-button @click="undoQRChoice()">
-                        {{ t('common.qr.back') }}
-                    </ui-button>
-                </span>
-                <span v-else-if="qrChoice && qrChoice === 'Upload'">
-                    <QRUpload />
-                    <br>
-                    <ui-button @click="undoQRChoice()">
-                        {{ t('common.qr.back') }}
-                    </ui-button>
-                </span>
-                <span v-else>
-                    <p style="marginBottom:0px;">
-                        {{ t('common.qr.main.title') }}
-                    </p>
-                    <br>
-                    <ui-button
-                        raised
-                        style="margin-bottom: 10px;"
-                        @click="setChoice('Drag')"
-                    >
-                        {{ t('common.qr.main.drag') }}
-                    </ui-button>
-                    <br>
-                    <ui-button
-                        raised
-                        style="margin-bottom: 10px;"
-                        @click="setChoice('Scan')"
-                    >
-                        {{ t('common.qr.main.scan') }}
-                    </ui-button>
-                    <br>
-                    <ui-button
-                        raised
-                        style="margin-bottom: 10px;"
-                        @click="setChoice('Upload')"
-                    >
-                        {{ t('common.qr.main.upload') }}
-                    </ui-button>
-                </span>
-            </span>
+                    <Card v-if="!selectedRows">
+                        <CardContent class="space-y-3 p-4">
+                            <template v-if="!opPermissions">
+                                <p class="text-sm">{{ t('common.opPermissions.title.qr') }}</p>
+                                <div class="flex flex-wrap gap-2">
+                                    <Button @click="setScope('Configure')">{{ t('common.opPermissions.yes') }}</Button>
+                                    <Button variant="outline" @click="setScope('AllowAll')">{{ t('common.opPermissions.no') }}</Button>
+                                </div>
+                            </template>
+                            <template v-else-if="opPermissions == 'Configure' && !selectedRows">
+                                <Operations />
+                            </template>
+                        </CardContent>
+                    </Card>
+                </template>
 
-            <br>
-            <ui-button
-                v-if="opPermissions && selectedRows"
-                style="margin-right:5px"
-                icon="arrow_back_ios"
-                @click="goBack"
-            >
-                {{ t('common.qr.back') }}
-            </ui-button>
-            <router-link
-                :to="'/dashboard'"
-                replace
-            >
-                <ui-button
-                    outlined
-                    class="step_btn"
-                >
-                    {{ t('common.qr.exit') }}
-                </ui-button>
-            </router-link>
-        </span>
-        <span v-else>
-            {{ t('common.qr.notSupported') }}
-        </span>
+                <template v-if="opPermissions && settingsRows && selectedRows">
+                    <template v-if="qrChoice && qrChoice === 'Scan'">
+                        <QRScan />
+                        <Button variant="outline" class="w-full" @click="undoQRChoice()">
+                            {{ t('common.qr.back') }}
+                        </Button>
+                    </template>
+                    <template v-else-if="qrChoice && qrChoice === 'Drag'">
+                        <QRDrag />
+                        <Button variant="outline" class="w-full" @click="undoQRChoice()">
+                            {{ t('common.qr.back') }}
+                        </Button>
+                    </template>
+                    <template v-else-if="qrChoice && qrChoice === 'Upload'">
+                        <QRUpload />
+                        <Button variant="outline" class="w-full" @click="undoQRChoice()">
+                            {{ t('common.qr.back') }}
+                        </Button>
+                    </template>
+                    <template v-else>
+                        <p class="text-sm">{{ t('common.qr.main.title') }}</p>
+                        <div class="flex flex-col gap-2">
+                            <Button @click="setChoice('Drag')">{{ t('common.qr.main.drag') }}</Button>
+                            <Button @click="setChoice('Scan')">{{ t('common.qr.main.scan') }}</Button>
+                            <Button @click="setChoice('Upload')">{{ t('common.qr.main.upload') }}</Button>
+                        </div>
+                    </template>
+                </template>
+
+                <div class="flex gap-2">
+                    <Button
+                        v-if="opPermissions && selectedRows"
+                        variant="outline"
+                        @click="goBack"
+                    >
+                        {{ t('common.qr.back') }}
+                    </Button>
+                    <router-link
+                        to="/dashboard"
+                        replace
+                        class="flex-1"
+                    >
+                        <Button variant="outline" class="w-full">
+                            {{ t('common.qr.exit') }}
+                        </Button>
+                    </router-link>
+                </div>
+            </template>
+            <p v-else class="text-sm text-muted-foreground">
+                {{ t('common.qr.notSupported') }}
+            </p>
+        </div>
     </div>
 </template>

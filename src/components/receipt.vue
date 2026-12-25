@@ -1,21 +1,26 @@
 <script setup>
-    import { computed, ref, watchEffect } from "vue";
+    import { Button } from "./ui/button";
+    import { Card, CardContent, CardFooter } from "./ui/card";
+    import { Dialog } from "./ui/dialog";
+    import { Textarea } from "./ui/textarea";
+    import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible";
+    import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationPrevious, PaginationNext } from "./ui/pagination";
+    import { computed, ref, watch, watchEffect } from "vue";
     import queryString from "query-string";
     import { useI18n } from 'vue-i18n';
-    import { ipcRenderer } from 'electron';
 
     import langSelect from "./lang-select.vue";
 
     const { t } = useI18n({ useScope: 'global' });
 
     function handleProp(target) {
-        if (!global || !global.location || !global.location.search) {
+        if (!window || !window.location || !window.location.search) {
             return '';
         }
 
         let qs;
         try {
-            qs = queryString.parse(global.location.search);
+            qs = queryString.parse(window.location.search);
         } catch (error) {
             console.log(error);
             return;
@@ -50,9 +55,9 @@
     watchEffect(() => {
         const id = handleProp('id');
 
-        ipcRenderer.send(`get:receipt:${id}`);
+        window.electron.getReceipt(id);
 
-        ipcRenderer.on(`respond:receipt:${id}`, (event, data) => {
+        window.electron.onReceipt(id, (data) => {
             if (data.type) {
                 type.value = data.type;
             }
@@ -112,253 +117,229 @@
     let resultTrxNum = ref(1);
     let resultExpiration = ref("");
     let resultSignatures = ref("");
-    watchEffect(() => {
-        const currentPageValue = page.value > 0 ? page.value - 1 : 0;
 
-        if (visualizedParams.value && visualizedParams.value.length) {
-            jsonData.value = JSON.stringify(
-                visualizedParams.value[currentPageValue].op, undefined, 4
-            );
-        }
+    const hexToString = (hex) => {
+        const bytes = new Uint8Array(hex.match(/.{1,2}/g).map((byte) => parseInt(byte, 16)));
+        return new TextDecoder().decode(bytes);
+    };
 
-        if (result.value && result.value.length) {
-            resultData.value = JSON.stringify(
-                result.value[0].trx.operation_results[currentPageValue], undefined, 4
-            );
-
-            resultID.value = result.value[0].id;
-            resultBlockNum.value = result.value[0].block_num;
-            resultTrxNum.value = result.value[0].trx_num;
-            resultExpiration.value = result.value[0].trx.expiration;
-            resultSignatures.value = result.value[0].trx.signatures;
-        }
+    // The operations namespace uses the chain name, with BTS_TEST folded
+    // into BTS (the testnet shares the mainnet operation set).
+    let operationNamespace = computed(() => {
+        const chainName = chain.value === "BTS_TEST" ? "BTS" : chain.value;
+        return `operations.injected.${chainName || "BTS"}`;
     });
+
+    watch(
+        [page, visualizedParams, result],
+        ([newPage, newVisualizedParams, newResult]) => {
+            const currentPageValue = newPage > 0 ? newPage - 1 : 0;
+
+            if (newVisualizedParams && newVisualizedParams.length) {
+                let currentOp = JSON.parse(JSON.stringify(newVisualizedParams[currentPageValue].op));
+                if (currentOp.memo && currentOp.memo.message) {
+                    try {
+                        currentOp.memo.message = hexToString(currentOp.memo.message);
+                    } catch (error) {
+                        console.error("Failed to decode memo message:", error);
+                    }
+                }
+                jsonData.value = JSON.stringify(currentOp, undefined, 4);
+            }
+
+            if (Array.isArray(newResult) && newResult.length) {
+                const tx = newResult[0];
+                if (tx && tx.trx && tx.trx.operation_results) {
+                    resultData.value = JSON.stringify(
+                        tx.trx.operation_results[currentPageValue], undefined, 4
+                    );
+                }
+                resultID.value = tx.id;
+                resultBlockNum.value = tx.block_num;
+                resultTrxNum.value = tx.trx_num;
+                resultExpiration.value = tx.trx ? tx.trx.expiration : "";
+                resultSignatures.value = tx.trx ? tx.trx.signatures : "";
+            } else if (newResult && typeof newResult === "object") {
+                resultData.value = JSON.stringify(newResult, undefined, 4);
+                if (newResult.transaction_id) resultID.value = newResult.transaction_id;
+                if (newResult.processed) resultBlockNum.value = newResult.processed.block_num;
+            }
+        },
+        { immediate: true }
+    );
+
+    let opDetailsText = computed(() => {
+        const lines = [];
+        if (resultID.value) lines.push(t("operations.receipt.id", { resultID: resultID.value }));
+        if (resultBlockNum.value) lines.push(t("operations.receipt.block", { resultBlockNum: resultBlockNum.value }));
+        if (resultTrxNum.value) lines.push(t("operations.receipt.trxNum", { resultTrxNum: resultTrxNum.value }));
+        if (resultExpiration.value) lines.push(t("operations.receipt.expiration", { resultExpiration: resultExpiration.value }));
+        if (resultSignatures.value) lines.push(t("operations.receipt.signatures", { resultSignatures: resultSignatures.value }));
+        return lines.join("\n");
+    });
+
+    async function copyToClipboard(_data) {
+        try {
+            await navigator.clipboard.writeText(typeof _data === "string" ? _data : JSON.stringify(_data));
+        } catch (err) {
+            console.error("Failed to copy: ", err);
+        }
+    }
 
     let openMoreRequest = ref(false);
     let openResult = ref(false);
 </script>
 
 <template>
-    <div style="overflow-y: auto; width: 750px;">
-        <ui-collapse
-            with-icon
-            ripple
-            model-value="{{True}}"
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.evaluate') }}</div>
-            </template>
-            <div style="overflow-y: auto; padding-right: 25px; padding-left: 5px; padding-bottom: 15px;">
-                <div>
-                    {{ notifyTXT }}
-                </div>
+    <div class="w-full overflow-y-auto p-2 text-left">
+        <Collapsible default-open class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.evaluate') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="space-y-3 p-2">
+                <div class="text-sm">{{ notifyTXT }}</div>
 
-                <div
-                    v-if="!!visualizedParams"
-                    class="text-left custom-content"
-                    style="marginTop: 10px;"
-                >
-                    <ui-card no-hover>
-                        <ui-card-content>
-                            <ui-card-text>
-                                <div
-                                    v-if="visualizedParams.length > 1"
-                                    :class="$tt('subtitle1')"
-                                >
-                                    <b>{{ t(visualizedParams[page > 0 ? page - 1 : 0].title) }}</b> ({{ page }}/{{ visualizedParams.length }})
-                                </div>
-                                <div
-                                    v-else
-                                    :class="$tt('subtitle1')"
-                                >
-                                    <b>{{ t(visualizedParams[page > 0 ? page - 1 : 0].title) }}</b>
-                                </div>
-                                <div style="margin-bottom: 5px;">
-                                    {{ t(`operations.injected.BTS.${visualizedParams[page > 0 ? page - 1 : 0].method}.headers.result`) }}
-                                </div>
-                                <div
-                                    v-for="row in visualizedParams[page > 0 ? page - 1 : 0].rows"
-                                    :key="row.key"
-                                    :class="$tt('subtitle2')"
-                                >
-                                    {{ t(`operations.injected.BTS.${visualizedParams[page > 0 ? page - 1 : 0].method}.rows.${row.key}`, row.params) }}
-                                </div>
-                            </ui-card-text>
-                        </ui-card-content>
-                        <ui-card-actions>
-                            <ui-card-buttons>
-                                <ui-button
-                                    outlined
-                                    @click="openOPReq = true"
-                                >
-                                    {{ t('common.popup.request') }}
-                                </ui-button>
-                                <ui-button
-                                    outlined
-                                    style="margin-left: 25px;"
-                                    @click="openOPRes = true"
-                                >
-                                    {{ t('common.popup.result') }}
-                                </ui-button>
-                                <ui-button
-                                    outlined
-                                    style="margin-left: 25px;"
-                                    @click="openOpDetails = true"
-                                >
-                                    {{ t('common.popup.details') }}
-                                </ui-button>
-                            </ui-card-buttons>
-                            <ui-card-icons />
-                        </ui-card-actions>
-                    </ui-card>
-                    <ui-pagination
-                        v-if="visualizedParams.length > 1"
-                        v-model="page"
-                        :total="visualizedParams.length"
-                        mini
-                        show-total
-                        :page-size="[1]"
-                        position="center"
-                    />
+                <div v-if="!!visualizedParams">
+                    <Card>
+                        <CardContent class="space-y-2 p-4">
+                            <div class="text-base font-semibold">
+                                {{ t(visualizedParams[page > 0 ? page - 1 : 0].title) }}
+                                <span v-if="visualizedParams.length > 1">({{ page }}/{{ visualizedParams.length }})</span>
+                            </div>
+                            <div class="text-sm">
+                                {{ t(`${operationNamespace}.${visualizedParams[page > 0 ? page - 1 : 0].method}.headers.result`) }}
+                            </div>
+                            <div
+                                v-for="row in visualizedParams[page > 0 ? page - 1 : 0].rows"
+                                :key="row.key"
+                                class="text-xs text-muted-foreground"
+                            >
+                                {{ t(`${operationNamespace}.${visualizedParams[page > 0 ? page - 1 : 0].method}.rows.${row.key}`, row.params) }}
+                            </div>
+                        </CardContent>
+                        <CardFooter class="flex flex-wrap gap-2">
+                            <Button variant="outline" @click="openOPReq = true">
+                                {{ t('common.popup.request') }}
+                            </Button>
+                            <Button variant="outline" @click="openOPRes = true">
+                                {{ t('common.popup.result') }}
+                            </Button>
+                            <Button variant="outline" @click="openOpDetails = true">
+                                {{ t('common.popup.details') }}
+                            </Button>
+                        </CardFooter>
+                    </Card>
+
+                    <Pagination v-if="visualizedParams.length > 1" class="mt-2">
+                        <PaginationContent>
+                            <PaginationItem>
+                                <PaginationPrevious @click="page = Math.max(1, page - 1)" />
+                            </PaginationItem>
+                            <PaginationItem>
+                                <PaginationLink is-active>{{ page }}</PaginationLink>
+                            </PaginationItem>
+                            <PaginationItem>
+                                <PaginationNext @click="page = Math.min(visualizedParams.length, page + 1)" />
+                            </PaginationItem>
+                        </PaginationContent>
+                    </Pagination>
                 </div>
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            v-if="result"
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.result') }}</div>
-            </template>
-            <div>
-                <ui-button
-                    outlined
-                    @click="openResult = true"
-                >
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible v-if="result" class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.result') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <Button variant="outline" @click="openResult = true">
                     {{ t('common.popup.result') }}
-                </ui-button>
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            v-if="moreRequest"
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.popup.request') }}</div>
-            </template>
-            <div>
-                <ui-button
-                    outlined
-                    @click="openMoreRequest = true"
-                >
+                </Button>
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible v-if="moreRequest" class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.popup.request') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <Button variant="outline" @click="openMoreRequest = true">
                     {{ t('common.popup.request') }}
-                </ui-button>
-            </div>
-        </ui-collapse>
-        <ui-collapse
-            with-icon
-            ripple
-        >
-            <template #toggle>
-                <div>{{ t('common.abSettings') }}</div>
-            </template>
-            <langSelect location="prompt" />
-        </ui-collapse>
+                </Button>
+            </CollapsibleContent>
+        </Collapsible>
+
+        <Collapsible class="mb-2">
+            <CollapsibleTrigger class="rounded-md p-2 text-sm font-medium hover:bg-accent">
+                {{ t('common.abSettings') }}
+            </CollapsibleTrigger>
+            <CollapsibleContent class="p-2">
+                <langSelect location="prompt" />
+            </CollapsibleContent>
+        </Collapsible>
     </div>
 
-    <ui-dialog
-        v-model="openOPReq"
-        fullscreen
+    <Dialog
+        v-model:open="openOPReq"
+        :title="visualizedParams && visualizedParams.length > 1
+            ? `${t('common.popup.keywords.request')} (${page}/${visualizedParams.length})`
+            : t('common.popup.keywords.request')"
     >
-        <ui-dialog-title v-if="visualizedParams && visualizedParams.length > 1">
-            {{ t("common.popup.keywords.request") }} ({{ page }}/{{ visualizedParams.length }})
-        </ui-dialog-title>
-        <ui-dialog-title v-else>
-            {{ t("common.popup.keywords.request") }}
-        </ui-dialog-title>
-        <ui-dialog-content>
-            <ui-textfield
-                v-model="jsonData"
-                input-type="textarea"
-                fullwidth
-                disabled
-                rows="8"
-            />
-        </ui-dialog-content>
-    </ui-dialog>
+        <Textarea v-model="jsonData" disabled rows="8" />
+        <template #footer>
+            <Button variant="outline" @click="copyToClipboard(jsonData)">
+                {{ t('common.popup.copy') }}
+            </Button>
+        </template>
+    </Dialog>
 
-    <ui-dialog
-        v-model="openOPRes"
-        fullscreen
+    <Dialog
+        v-model:open="openOPRes"
+        :title="visualizedParams && visualizedParams.length > 1
+            ? `${t('common.popup.keywords.result')} (${page}/${visualizedParams.length})`
+            : t('common.popup.keywords.result')"
     >
-        <ui-dialog-title v-if="visualizedParams && visualizedParams.length > 1">
-            {{ t("common.popup.keywords.result") }} ({{ page }}/{{ visualizedParams.length }})
-        </ui-dialog-title>
-        <ui-dialog-title v-else>
-            {{ t("common.popup.keywords.result") }}
-        </ui-dialog-title>
-        <ui-dialog-content>
-            <ui-textfield
-                v-model="resultData"
-                input-type="textarea"
-                fullwidth
-                disabled
-                rows="8"
-            />
-        </ui-dialog-content>
-    </ui-dialog>
+        <Textarea v-model="resultData" disabled rows="8" />
+        <template #footer>
+            <Button variant="outline" @click="copyToClipboard(resultData)">
+                {{ t('common.popup.copy') }}
+            </Button>
+        </template>
+    </Dialog>
 
-    <ui-dialog
-        v-model="openOpDetails"
-        fullscreen
+    <Dialog
+        v-model:open="openOpDetails"
+        :title="t('common.popup.details')"
     >
-        <ui-dialog-title>
-            {{ t('common.popup.details') }}
-        </ui-dialog-title>
-        <ui-dialog-content>
-            {{ t('operations.receipt.id', {resultID}) }}<br>
-            {{ t('operations.receipt.block', {resultBlockNum}) }}<br>
-            {{ t('operations.receipt.trxNum', {resultTrxNum}) }}<br>
-            {{ t('operations.receipt.expiration', {resultExpiration}) }}<br>
-            {{ t('operations.receipt.signatures', {resultSignatures}) }}
-        </ui-dialog-content>
-    </ui-dialog>
+        <Textarea :model-value="opDetailsText" disabled rows="8" />
+        <template #footer>
+            <Button variant="outline" @click="copyToClipboard(opDetailsText)">
+                {{ t('common.popup.copy') }}
+            </Button>
+        </template>
+    </Dialog>
 
-    <ui-dialog
-        v-model="openResult"
-        fullscreen
+    <Dialog
+        v-model:open="openResult"
+        :title="t('common.popup.result')"
     >
-        <ui-dialog-title>
-            {{ t('common.popup.result') }}
-        </ui-dialog-title>
-        <ui-dialog-content>
-            <ui-textfield
-                v-model="moreResult"
-                input-type="textarea"
-                fullwidth
-                disabled
-                rows="8"
-            />
-        </ui-dialog-content>
-    </ui-dialog>
+        <Textarea v-model="moreResult" disabled rows="8" />
+        <template #footer>
+            <Button variant="outline" @click="copyToClipboard(moreResult)">
+                {{ t('common.popup.copy') }}
+            </Button>
+        </template>
+    </Dialog>
 
-    <ui-dialog
-        v-model="openMoreRequest"
-        fullscreen
+    <Dialog
+        v-model:open="openMoreRequest"
+        :title="t('common.popup.request')"
     >
-        <ui-dialog-title>
-            {{ t('common.popup.request') }}
-        </ui-dialog-title>
-        <ui-dialog-content>
-            <ui-textfield
-                v-model="moreRequest"
-                input-type="textarea"
-                fullwidth
-                disabled
-                rows="8"
-            />
-        </ui-dialog-content>
-    </ui-dialog>
+        <Textarea v-model="moreRequest" disabled rows="8" />
+        <template #footer>
+            <Button variant="outline" @click="copyToClipboard(moreRequest)">
+                {{ t('common.popup.copy') }}
+            </Button>
+        </template>
+    </Dialog>
 </template>

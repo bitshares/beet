@@ -1,14 +1,16 @@
 <script setup>
+    import { Button } from "../components/ui/button";
+    import { Input } from "../components/ui/input";
+    import { Checkbox } from "../components/ui/checkbox";
+    import { Separator } from "../components/ui/separator";
+    import { useWalletStore } from "../stores/walletStore.js";
+    const walletStore = useWalletStore();
     import { ref, onMounted, computed, watchEffect } from 'vue';
     import { useI18n } from 'vue-i18n';
     const { t } = useI18n({ useScope: 'global' });
     import aes from "crypto-js/aes.js";
     import ENC from 'crypto-js/enc-utf8.js';
-    import fs from 'fs';
-    import path from 'path';
     import sha512 from "crypto-js/sha512.js";
-
-    import store from '../store/index';
     import router from '../router/index.js';
     import RendererLogger from "../lib/RendererLogger";
     const logger = new RendererLogger();
@@ -19,7 +21,7 @@
     let legacy = ref(false);
 
     let walletlist = computed(() => {
-        return store.getters['WalletStore/getWalletList'];
+        return walletStore.getWalletList;
     })
 
     onMounted(() => {
@@ -56,13 +58,9 @@
             return;
         }
 
-        let file = document.getElementById('restoreWallet').files[0].path;
+        const file = document.getElementById('restoreWallet').files[0];
 
-        fs.readFile(file, 'utf-8', async (err, data) => {
-            if (err) {
-                alert("An error ocurred reading the file :" + err.message);
-                return;
-            }
+        file.text().then(async (data) => {
 
             let decryptedData;
             try {
@@ -76,10 +74,7 @@
                 console.log(error);
                 fileError.value = true;
                 passError.value = true;
-                store.dispatch(
-                    "WalletStore/notifyUser",
-                    {notify: "request", message: t('common.apiUtils.restore.decryptError')}
-                );
+                walletStore.notifyUser({notify: "request", message: t('common.apiUtils.restore.decryptError')});
                 return;
             }
 
@@ -96,10 +91,7 @@
             } catch (error) {
                 console.log(`Invalid recovered wallet password: ${error}`);
                 passError.value = true;
-                store.dispatch(
-                    "WalletStore/notifyUser",
-                    {notify: "request", message: t('common.apiUtils.restore.invalidPassword')}
-                );
+                walletStore.notifyUser({notify: "request", message: t('common.apiUtils.restore.invalidPassword')});
                 return;
             }
 
@@ -108,90 +100,89 @@
                 fileError.value = true;
                 passError.value = true;
                 console.log("A wallet with the same name already exists, aborting wallet restoration");
-                store.dispatch(
-                    "WalletStore/notifyUser",
-                    {notify: "request", message: t('common.apiUtils.restore.duplicate')}
-                );
+                walletStore.notifyUser({notify: "request", message: t('common.apiUtils.restore.duplicate')});
                 return;
             }
 
             try {
-                await store.dispatch(
-                    'WalletStore/restoreWallet',
-                    {
-                        backup: parsedData,
-                        password: backupPass.value
-                    }
+                await walletStore.restoreWallet({
+                    backup: parsedData,
+                    password: backupPass.value
+                }
                 );
                 router.replace("/");
             } catch (error) {
                 console.log(error);
                 return;
             }
+        }).catch((error) => {
+            alert("An error ocurred reading the file :" + error.message);
         });
     }
 </script>
 
 <template>
-    <div class="bottom p-0">
-        <div class="content px-3">
-            <h4 class="h4 mt-3 font-weight-bold">
+    <div class="flex flex-col items-center justify-center w-full p-6">
+        <div class="w-full max-w-sm space-y-4">
+            <h4 class="text-lg font-semibold">
                 {{ t('common.restore_lbl') }}
             </h4>
+
             <p
                 v-tooltip="t('common.tooltip_backupfile_cta')"
-                class="my-3 font-weight-bold"
+                class="text-sm font-medium"
             >
                 {{ t('common.backupfile_cta') }} &#10068;
             </p>
+
             <input
                 id="restoreWallet"
                 type="file"
-                class="form-control mb-3"
+                class="flex w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 :placeholder="t('common.backup_placeholder')"
                 required
             >
+
+            <Separator />
+
             <p
                 v-tooltip="t('common.tooltip_backuppass_cta')"
-                class="my-3 font-weight-bold"
+                class="text-sm font-medium"
             >
                 {{ t('common.backuppass_cta') }} &#10068;
             </p>
-            <input
+
+            <Input
                 id="backupPass"
                 v-model="backupPass"
                 type="password"
-                class="form-control mb-3"
                 :placeholder="t('common.password_placeholder')"
                 required
-            >
-            <ui-form-field>
-                <ui-checkbox v-model="legacy" />
-                <label>Legacy account restoration</label>
-            </ui-form-field>
-            <ui-grid>
-                <ui-grid-cell columns="12">
-                    <router-link
-                        to="/"
-                        replace
-                    >
-                        <ui-button
-                            outlined
-                            class="step_btn"
-                        >
-                            {{ t('common.cancel_btn') }}
-                        </ui-button>
-                    </router-link>
-                    <ui-button
-                        raised
-                        class="step_btn"
-                        type="submit"
-                        @click="restore"
-                    >
-                        {{ t('common.restore_go_cta') }}
-                    </ui-button>
-                </ui-grid-cell>
-            </ui-grid>
+            />
+
+            <label class="flex items-center gap-2 text-sm">
+                <Checkbox v-model="legacy" />
+                Legacy account restoration
+            </label>
+
+            <div class="flex gap-2 pt-2">
+                <router-link
+                    to="/"
+                    replace
+                    class="flex-1"
+                >
+                    <Button variant="outline" class="w-full">
+                        {{ t('common.cancel_btn') }}
+                    </Button>
+                </router-link>
+                <Button
+                    class="flex-1"
+                    type="submit"
+                    @click="restore"
+                >
+                    {{ t('common.restore_go_cta') }}
+                </Button>
+            </div>
         </div>
     </div>
 </template>

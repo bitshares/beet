@@ -1,4 +1,5 @@
 import { createApp } from 'vue';
+import { createPinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import mitt from 'mitt';
 
@@ -15,6 +16,7 @@ import 'typeface-rajdhani';
 
 import './css/style.css';
 import './scss/beet.scss';
+import './styles/globals.css';
 
 const logger = new RendererLogger;
 
@@ -24,13 +26,25 @@ window.onerror = function (msg, url, lineNo, columnNo, error) {
   return false;
 };
 
-process.on('unhandledRejection', (reason, p) => {
-  console.log('Unhandled Rejection at: Promise', p, 'reason:', reason);
-  // application specific logging, throwing an error, or other logic here
+window.addEventListener('unhandledrejection', (event) => {
+  console.log('Unhandled Rejection at: Promise', event.promise, 'reason:', event.reason);
+  try {
+    window.electron?.sendError?.({
+      title: 'Unhandled error',
+      message: String(event.reason?.message || event.reason),
+      details: event.reason?.stack || '',
+      context: 'unhandledrejection',
+      logs: []
+    });
+  } catch (error) {
+    console.log(error);
+  }
 });
 
 const emitter = mitt();
+const pinia = createPinia();
 const app = createApp({});
+app.use(pinia);
 app.provide('emitter', emitter);
 
 app.config.errorHandler = function (err, vm, info) {

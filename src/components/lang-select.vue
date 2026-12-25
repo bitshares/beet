@@ -1,9 +1,13 @@
 <script setup>
+    import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "./ui/dropdown-menu";
+    import { Button } from "./ui/button";
+    import { Languages } from "lucide-vue-next";
+    import { useSettingsStore } from "../stores/settingsStore.js";
+    const settingsStore = useSettingsStore();
     import { ref, onMounted, computed, inject, defineProps } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { defaultLocale, selectLocales, menuLocales } from "../config/i18n.js";
     import RendererLogger from "../lib/RendererLogger";
-    import store from '../store/index';
 
     const { t } = useI18n({ useScope: 'global' });
     const emitter = inject('emitter');
@@ -24,7 +28,7 @@
     });
 
     let selected = ref(
-        store.state.SettingsStore.settings.locale?.iso ?? defaultLocale.iso
+        settingsStore.settings.locale?.iso ?? defaultLocale.iso
     );
 
     let open = ref(false);
@@ -38,64 +42,44 @@
     }
 
     function onSelected(locale) {
-        const detectedLocale = selectLocales[locale.index].value
+        const detectedLocale = locale.value
         emitter.emit('i18n', detectedLocale);
-        store.dispatch("SettingsStore/setLocale", {locale: detectedLocale});
+        settingsStore.setLocale({locale: detectedLocale});
         selected.value = detectedLocale;
         open.value = false;
     }
 </script>
 
 <template>
-    <ui-menu-anchor
-        v-if="location === 'prompt'"
-        absolute
-    >
-        <ui-button
-            raised
-            icon="translate"
-            @click="menuClick"
-        >
-            {{ t('common.popup.language') }}
-        </ui-button>
-        <ui-menu
-            v-model="open"
-            style="border: 1px solid #C7088E; color: black;"
-            position="BOTTOM_START"
-            @selected="onSelected"
-        >
-            <ui-menuitem
+    <DropdownMenu v-model:open="open">
+        <DropdownMenuTrigger>
+            <Button
+                v-if="location === 'prompt'"
+                variant="outline"
+                size="sm"
+                class="gap-2"
+            >
+                <Languages class="h-4 w-4" />
+                {{ t('common.popup.language') }}
+            </Button>
+            <Button
+                v-else
+                variant="outline"
+                size="icon"
+                class="rounded-full"
+                aria-label="Language"
+            >
+                <Languages class="h-4 w-4" />
+            </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" class="max-h-64 overflow-y-auto">
+            <DropdownMenuItem
                 v-for="item in selectLocales"
                 :key="item.value"
-                :value="item.value"
+                @select="onSelected(item)"
             >
                 {{ item.label }}
-            </ui-menuitem>
-        </ui-menu>
-    </ui-menu-anchor>
-    <ui-menu-anchor
-        v-else
-        absolute
-        position="bottom start"
-    >
-        <ui-fab
-            icon="translate"
-            mini
-            @click="menuClick"
-        />
-        <ui-menu
-            v-model="open"
-            style="border: 1px solid #C7088E;"
-            position="BOTTOM_START"
-            @selected="onSelected"
-        >
-            <ui-menuitem
-                v-for="locale in selectLocales"
-                :key="locale.value"
-                :value="locale.label"
-            >
-                {{ locale.label }}
-            </ui-menuitem>
-        </ui-menu>
-    </ui-menu-anchor>
+            </DropdownMenuItem>
+        </DropdownMenuContent>
+    </DropdownMenu>
 </template>

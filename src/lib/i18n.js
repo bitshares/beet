@@ -1,7 +1,6 @@
 import { createI18n } from 'vue-i18n';
 
-const locales = ['en', 'de'];
-const namespaces = ['common', 'operations'];
+// All 11 locales shipped in src/translations are loaded below.
 
 import enCommon from '../translations/common/en.json';
 import enOperations from '../translations/operations/en.json';

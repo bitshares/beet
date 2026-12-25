@@ -1,128 +1,178 @@
 {
     "addAccount": {
-      "none_selected": "Ühtegi kontot pole valitud!"
+        "none_selected": "Ühtegi kontot pole valitud!"
     },
     "balances": {
-      "refresh": "Värskenda",
-      "reconnect": "Ühendage uuesti",
-      "empty": "Kontol saldod puuduvad",
-      "connecting": "Ühenduse loomine plokiahelaga",
-      "error": "Plokiahelaga ei saanud ühendust luua"
+        "refresh": "Värskenda",
+        "reconnect": "Ühendage uuesti",
+        "empty": "Kontol saldod puuduvad",
+        "connecting": "Ühenduse loomine plokiahelaga",
+        "error": "Plokiahelaga ei saanud ühendust luua",
+        "asset_name": "Vara",
+        "balance": "Saldo"
     },
     "settings": {
-      "exit": "Välju seadete menüüst"
+        "exit": "Välju seadete menüüst",
+        "logoutTitle": "Automaatne väljalogimise aeg",
+        "logoutDesc": "Määrake, kui kaua rahakott jääb lukustamata enne automaatset väljalogimist.",
+        "button": "Kustuta konto",
+        "prompt": "Selle konto pöördumatult oma rahakotist eemaldamiseks kinnitage allpool oma parool.",
+        "lastAccount": "Rahakoti viimast kontot ei saa kustutada.",
+        "removeDesc": "Kontosid saab sellest rahakotist eemaldada. Rahakoti fail krüpteeritakse uuesti sama parooliga.",
+        "removeTitle": "Eemalda konto",
+        "removed": "Konto kustutati teie rahakotist.",
+        "wrongPassword": "Vale parool, proovige uuesti."
     },
     "start": {
-      "wallet_name": "Rahakoti nimi",
-      "invalid_password": "Teie rahakotti üritati avada kehtetu parooliga."
+        "wallet_name": "Rahakoti nimi",
+        "invalid_password": "Teie rahakotti üritati avada kehtetu parooliga."
     },
     "apiUtils": {
-      "broadcast": "Tehingu edastamine õnnestus.",
-      "sign": "Tehing edukalt allkirjastatud.",
-      "signAndBroadcast": "Tehing edukalt allkirjastatud",
-      "inject": "Konkreetse plokiahela toimingu sooritamise taotlus",
-      "vote": "Hääletusviis",
-      "signNFT": "NFT allkirja taotlus",
-      "signMessage": "Taotlege allkirjastatud sõnumit",
-      "transfer": "Tokenite ülekandmise taotlus",
-      "transferComplete": "Tehingu ülekanne edastati edukalt.",
-      "msgVerify": "Sõnumi kinnitamine",
-      "getAccount": "Rakendus, mis taotleb teavet ühe teie konto kohta."
+        "broadcast": "Tehingu edastamine õnnestus.",
+        "sign": "Tehing edukalt allkirjastatud.",
+        "signAndBroadcast": "Tehing edukalt allkirjastatud",
+        "inject": "Konkreetse plokiahela toimingu sooritamise taotlus",
+        "vote": "Hääletusviis",
+        "signNFT": "NFT allkirja taotlus",
+        "signMessage": "Taotlege allkirjastatud sõnumit",
+        "transfer": "Tokenite ülekandmise taotlus",
+        "transferComplete": "Tehingu ülekanne edastati edukalt.",
+        "msgVerify": "Sõnumi kinnitamine",
+        "getAccount": "Rakendus, mis taotleb teavet ühe teie konto kohta.",
+        "restore": {
+            "decryptError": "Varukoopia faili ei õnnestunud dekrüpteerida. Kontrollige parooli.",
+            "duplicate": "Sama nimega rahakott on juba olemas.",
+            "invalidPassword": "Vale parool või rikutud varukoopia fail."
+        }
     },
     "recovery": {
-      "decryptError": "Konto taastamise viga!",
-      "invalidPassword": "Vale taastatud rahakoti parool",
-      "duplicate": "Sama nimega rahakott on juba olemas, katkestades rahakoti taastamise"
+        "decryptError": "Konto taastamise viga!",
+        "invalidPassword": "Vale taastatud rahakoti parool",
+        "duplicate": "Sama nimega rahakott on juba olemas, katkestades rahakoti taastamise"
     },
     "raw": {
-      "label": "Toores sügava lingi leht",
-      "promptFailure": "Toores sügavlink lükati tagasi. "
+        "label": "Toores sügava lingi leht",
+        "promptFailure": "Toores sügavlink lükati tagasi. ",
+        "desc": "See leht töötleb sissetulevaid süvalinkide viipasid ilma ajatundliku krüptimiseta.",
+        "exit": "Välju süvalingi lehelt",
+        "failed": "Töötlemata deeplink ebaõnnestus.",
+        "ready": "Valmis töötlemata linkideks!"
     },
     "totp": {
-      "label": "Ajapõhised ühekordsed paroolid",
-      "promptFailure": "TOTP süvalink lükati tagasi. ",
-      "prompt": "Valige allpool soovitud toimingud",
-      "chosen": "valitud toimingud",
-      "request": "Küsi pääsukoodi",
-      "failed": "Sissetulev TOTP-taotlus nurjus. ",
-      "default": "Ebapiisavad toimingud",
-      "time": "Aega jäänud",
-      "exit": "Välju TOTP-lehelt",
-      "save": "Salvesta",
-      "unsupported": "Vabandust, TOTP-d selle ahela jaoks veel ei toetata.",
-      "warning": "Ärge jagage ülaltoodud koodi kellegagi",
-      "inProgress": "Süvalinki töödeldakse"
+        "label": "Ajapõhised ühekordsed paroolid",
+        "promptFailure": "TOTP süvalink lükati tagasi. ",
+        "prompt": "Valige allpool soovitud toimingud",
+        "chosen": "valitud toimingud",
+        "request": "Küsi pääsukoodi",
+        "failed": "Sissetulev TOTP-taotlus nurjus. ",
+        "default": "Ebapiisavad toimingud",
+        "time": "Aega jäänud",
+        "exit": "Välju TOTP-lehelt",
+        "save": "Salvesta",
+        "unsupported": "Vabandust, TOTP-d selle ahela jaoks veel ei toetata.",
+        "warning": "Ärge jagage ülaltoodud koodi kellegagi",
+        "inProgress": "Süvalinki töödeldakse",
+        "desc": "See leht töötleb sissetulevaid süvalinkide viipasid, mis on krüpteeritud ajatundlikul viisil.",
+        "notSupported": "See plokiahel ei toeta TOTP-deeplinke."
     },
     "opPermissions": {
-      "title": {
-        "local": "Kas soovite konfigureerida skannitavate JSON-failide ulatust?",
-        "qr": "Kas soovite konfigureerida skannitavate QR-koodide ulatust?",
-        "rawLink": "Kas soovite konfigureerida sissetulevate toores sügavlinkide ulatust?",
-        "totp": "Kas soovite konfigureerida sissetulevate süvalinkide ulatust?"
-      },
-      "yes": "Jah – kohandage ulatust",
-      "no": "Ei – lubage kõik toimingud"
+        "title": {
+            "local": "Kas soovite konfigureerida skannitavate JSON-failide ulatust?",
+            "qr": "Kas soovite konfigureerida skannitavate QR-koodide ulatust?",
+            "rawLink": "Kas soovite konfigureerida sissetulevate toores sügavlinkide ulatust?",
+            "totp": "Kas soovite konfigureerida sissetulevate süvalinkide ulatust?"
+        },
+        "yes": "Jah – kohandage ulatust",
+        "no": "Ei – lubage kõik toimingud"
     },
     "qr": {
-      "label": "QR-koodi skanner",
-      "main": {
-        "title": "QR-skanneri meetodid",
-        "scan": "Skannige QR-kood",
-        "drag": "Vedama",
-        "upload": "Laadige üles QR-pilt"
-      },
-      "scan": {
-        "title": "Skannige oma veebikaameraga QR-kood"
-      },
-      "drag": {
-        "title": "Pukseerige QR-koodi sisaldav pilt"
-      },
-      "upload": {
-        "title": "QR-koodide otsimiseks laadige üles pildifail"
-      },
-      "exit": "Välju QR-lehelt",
-      "back": "tagasi",
-      "progress": "QR-koodi töötlemine",
-      "unsupported": "Vabandust, QR-koode see kett veel ei toeta.",
-      "promptSuccess": "QR-skannitud toimingu edastamine õnnestus",
-      "promptFailure": "Midagi läks skannitud QR-ga valesti"
+        "label": "QR-koodi skanner",
+        "main": {
+            "title": "QR-skanneri meetodid",
+            "scan": "Skannige QR-kood",
+            "drag": "Vedama",
+            "upload": "Laadige üles QR-pilt"
+        },
+        "scan": {
+            "title": "Skannige oma veebikaameraga QR-kood",
+            "again": "Proovi uuesti",
+            "another": "Skannige teine",
+            "initFail": "Teie veebikaamera initsialiseerimine ebaõnnestus, proovige uuesti.",
+            "scanned": "QR-kood skannitud!",
+            "switch": "Vaheta kaamerat"
+        },
+        "drag": {
+            "title": "Pukseerige QR-koodi sisaldav pilt",
+            "error1": "Selliseid ristpäritolu pilte ei toetata.",
+            "error2": "Pildil oleva QR-koodi ei saanud dekodeerida.",
+            "error3": "QR tuvastamise viga",
+            "prompt": "KÜPSTA OMA PILT SIIA",
+            "successBtn": "Skannige teine ​​pilt",
+            "successPrompt": "QR-koodi skannimine õnnestus"
+        },
+        "upload": {
+            "title": "QR-koodide otsimiseks laadige üles pildifail",
+            "another": "Laadige üles teine ​​QR",
+            "detected": "Üleslaadimisel tuvastati QR"
+        },
+        "exit": "Välju QR-lehelt",
+        "back": "tagasi",
+        "progress": "QR-koodi töötlemine",
+        "unsupported": "Vabandust, QR-koode see kett veel ei toeta.",
+        "promptSuccess": "QR-skannitud toimingu edastamine õnnestus",
+        "promptFailure": "Midagi läks skannitud QR-ga valesti",
+        "notSupported": "See plokiahel ei toeta QR-koode.",
+        "prompt_success": "QR-kood töödeldi edukalt!"
     },
     "local": {
-      "label": "Kohalik faili op skanner",
-      "upload": "Laadige üles pakutud toimingu JSON-fail",
-      "exit": "Välju kohaliku faili lehelt",
-      "failed": "JSON-i töötlemine ebaõnnestus",
-      "back": "tagasi",
-      "progress": "Kohaliku faili töötlemine",
-      "unsupported": "Vabandust, see kett ei toeta veel kohalikku failituge.",
-      "promptSuccess": "Skaneeritud toimingu edastamine õnnestus",
-      "promptFailure": "Midagi läks skannitud failiga valesti"
+        "label": "Kohalik faili op skanner",
+        "upload": "Laadige üles pakutud toimingu JSON-fail",
+        "exit": "Välju kohaliku faili lehelt",
+        "failed": "JSON-i töötlemine ebaõnnestus",
+        "back": "tagasi",
+        "progress": "Kohaliku faili töötlemine",
+        "unsupported": "Vabandust, see kett ei toeta veel kohalikku failituge.",
+        "promptSuccess": "Skaneeritud toimingu edastamine õnnestus",
+        "promptFailure": "Midagi läks skannitud failiga valesti",
+        "desc": "See leht võimaldab hinnata ja edastada tehinguid kohapeal salvestatud JSON-failidest.",
+        "notSupported": "See plokiahel ei toeta kohalikke JSON-faile."
     },
     "actionBar": {
-      "Home": "Kodu",
-      "New": "Uus",
-      "TOTP": "TOTP",
-      "Local": "Kohalik",
-      "RAW": "Toores link",
-      "QR": "QR",
-      "Settings": "Seaded",
-      "Backup": "Varundamine",
-      "dapps": "DAAP-id",
-      "Logout": "Logi välja"
+        "Home": "Kodu",
+        "New": "Uus",
+        "TOTP": "TOTP",
+        "Local": "Kohalik",
+        "RAW": "Toores link",
+        "QR": "QR",
+        "Settings": "Seaded",
+        "Backup": "Varundamine",
+        "dapps": "DAAP-id",
+        "Logout": "Logi välja",
+        "SignMessage": "Allkirjasta sõnum",
+        "VerifyMessage": "Kinnita sõnum",
+        "Documentation": "Dokumentatsioon",
+        "WWW": "Veebiserver"
     },
     "popup": {
-      "keywords": {
-        "request": "Operatsiooni taotlus",
-        "result": "Operatsiooni tulemus"
-      },
-      "preview": "Kiire eelvaade",
-      "evaluate": "Hinnake kiiret tulemust",
-      "payload": "Kuva kasuliku koormuse JSON",
-      "request": "Kuva taotlus JSON",
-      "result": "Kuva võrgutulemuse JSON",
-      "details": "Vaata detaile",
-      "language": "Keel",
-      "chainOperations": "Aheloperatsioonid"
+        "keywords": {
+            "request": "Operatsiooni taotlus",
+            "result": "Operatsiooni tulemus"
+        },
+        "preview": "Kiire eelvaade",
+        "evaluate": "Hinnake kiiret tulemust",
+        "payload": "Kuva kasuliku koormuse JSON",
+        "request": "Kuva taotlus JSON",
+        "result": "Kuva võrgutulemuse JSON",
+        "details": "Vaata detaile",
+        "language": "Keel",
+        "chainOperations": "Aheloperatsioonid",
+        "copy": "Kopeeri lõikelauale",
+        "close": "Sulge",
+        "consoleLogs": "Konsooli logid",
+        "warning": {
+            "blockedAccount": "Hoiatus: see taotlus hõlmab kontot plokiahela blokeeritud kontode loendis.",
+            "serverError": "Hoiatus: blokeeritud kontode loendit ei õnnestunud serverist hankida."
+        }
     },
     "abHome": "Kodu",
     "abNew": "Uus",
@@ -177,7 +227,7 @@
     "next2_btn": "Proovi uuesti",
     "account": "Konto:",
     "account_name": "{chain} konto nimi",
-    "address_name": "{ahel} Aadress",
+    "address_name": "{chain} Aadress",
     "keys_cta": "Sisestage allpool oma konto privaatvõtmed:",
     "use_only_for_messages_and_proof": "Seda kontot saab kasutada ainult sõnumite allkirjastamiseks ja konto omandiõiguse tõendamiseks. ",
     "active_authority": "Aktiivne asutus",
@@ -227,5 +277,108 @@
     "backup_btn": "Laadige alla Backup",
     "backup_txt": "Kõigi rahakotivõtmetega krüptitud faili salvestamiseks klõpsake alloleval nupul „Laadi varukoopia alla”. ",
     "tooltip_lock": "Klõpsake selle rahakoti lukustamiseks / väljalogimiseks ja naasmiseks rahakoti valikukuvale.",
-    "tooltip_refresh": "Ühendage uuesti plokiahelaga ja värskendage konto saldot"
-  }
+    "tooltip_refresh": "Ühendage uuesti plokiahelaga ja värskendage konto saldot",
+    "account_already_added": "See konto on juba lisatud sellesse rahakotti.",
+    "copied": "Kopeeritud!",
+    "nodes": {
+        "prompt": "Valige sõlm, millega ühenduse luua",
+        "label": "Muuda sõlme",
+        "selectChain": "Plokiahel",
+        "selectNode": "Sõlm"
+    },
+    "securityWarning": {
+        "title": "Operatsioonisüsteemi võtmerakku tuvastati",
+        "text": "Teie süsteemil ei ole tasemelist võtmerakku (backend: {backend}). Teie rahakott on endiselt krüpteeritud teie parooliga, kuid avamismaterjal hoitakse ainult rakenduse mälus. Lukustage rahakott, kui eemale lähete."
+    },
+    "signMessage": {
+        "title": "Allkirjasta sõnum",
+        "desc": "Allkirjasta tekstisõnum oma plokiahela konto privaatvõtmega. Allkirjastatud sõnumit saab jagada autorluse tõendamiseks.",
+        "messageLabel": "Allkirjastatav sõnum",
+        "placeholder": "Sisestage sõnum, mida soovite allkirjastada...",
+        "resultLabel": "Allkirjastatud sõnum (JSON)",
+        "signBtn": "Allkirjasta sõnum",
+        "clearBtn": "Puhasta"
+    },
+    "verifyMessage": {
+        "title": "Kinnita sõnum",
+        "desc": "Kleepige allkirjastatud sõnum JSON allpool, et kontrollida selle autentsust. JSON peab sisaldama välju 'chain', 'publickey', 'message' ja 'signature'.",
+        "inputLabel": "Allkirjastatud sõnum JSON",
+        "placeholder": "Kleepige allkirjastatud sõnum JSON siia...",
+        "verifyBtn": "Kinnita sõnum",
+        "clearBtn": "Puhasta",
+        "valid": "Allkiri on kehtiv",
+        "invalid": "Allkiri on kehtetu",
+        "failed": "Ebaõnnestus",
+        "missingFields": "Puuduvad kohustuslikud väljad: {fields}",
+        "parseError": "Vale JSON-vorming. Palun kleepige kehtiv allkirjastatud sõnum."
+    },
+    "backup_placeholder": "Varukoopia fail",
+    "close": "Sulge",
+    "docs": {
+        "error": "Lehe laadimine ebaõnnestus",
+        "loading": "Laadimine...",
+        "nav": {
+            "blockchains": "Plokiahelad",
+            "chainBitcoin": "Bitcoin",
+            "chainBitshares": "BitShares",
+            "chainOperations": "Toimingud",
+            "chainOverview": "Ülevaade",
+            "chains": "Plokiahelad",
+            "deeplinks": "Deeplinkid",
+            "deeplinksOverview": "Ülevaade",
+            "developerGuide": "Arendajajuhend",
+            "faq": "KKK",
+            "features": "Funktsioonid",
+            "home": "Avaleht",
+            "jsonFile": "JSON-faili deeplink",
+            "jsonFileBts": "JSON-fail - BitShares",
+            "qr": "QR-koodi deeplink",
+            "qrBts": "QR - BitShares",
+            "raw": "Töötlemata deeplink",
+            "rawBts": "Töötlemata - BitShares",
+            "security": "Turvalisus",
+            "signMessage": "Allkirjasta sõnum",
+            "totp": "TOTP-deeplink",
+            "totpBts": "TOTP - BitShares",
+            "troubleshooting": "Tõrkeotsing",
+            "verifyMessage": "Kontrolli sõnumit",
+            "webServer": "Veebiserver",
+            "webServerOverview": "Ülevaade",
+            "webServerConnecting": "Ühendamine",
+            "webServerLinking": "Linkimine ja uuesti linkimine",
+            "webServerApi": "API-taotlused",
+            "webServerMethods": "Meetodid",
+            "webServerInjection": "Süstimine",
+            "webServerExamples": "Näited"
+        },
+        "title": "Dokumentatsioon"
+    },
+    "externalLink": {
+        "navigateTo": "Olete avamas välist veebisaiti vaikebrauseris.",
+        "open": "Ava link",
+        "title": "Lahkute Beetist"
+    },
+    "no": "Ei",
+    "noImportOption": "Impordivalikut ei leitud",
+    "table": {
+        "active": "Aktiivne",
+        "memoKey": "Memo võti",
+        "name": "Nimi",
+        "owner": "Omanik"
+    },
+    "www": {
+        "chosen": "Valitud plokiahel: {chain}",
+        "description": "Lubage selle arvuti veebilehtedel ja rakendustel Beetiga ühenduda.",
+        "exit": "Peata server",
+        "init": "Käivita server",
+        "label": "Kohalik veebiserver",
+        "loading": "Töötamine...",
+        "no": "võrguühenduseta",
+        "prompt": "SSL-sertifikaat puudub; server töötab ainult HTTP kaudu.",
+        "ready": "SSL-sertifikaat valmis.",
+        "unsupported": "See plokiahel ei toeta veebitaotlusi.",
+        "yes": "võrgus"
+    },
+    "yes": "Jah",
+    "account_not_found": "Kontot ei leitud. Kontrollige konto nime."
+}

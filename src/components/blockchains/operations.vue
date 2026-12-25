@@ -1,23 +1,35 @@
 <script setup>
+    import { Button } from "../ui/button";
+    import { Checkbox } from "../ui/checkbox";
+    import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../ui/table";
+    import { useAccountStore } from "../../stores/accountStore.js";
+    const accountStore = useAccountStore();
+    import { useSettingsStore } from "../../stores/settingsStore.js";
+    const settingsStore = useSettingsStore();
     import { onMounted, watchEffect, ref, computed, inject } from 'vue';
     import { useI18n } from 'vue-i18n';
-    import store from '../../store/index';
-    import getBlockchainAPI from "../../lib/blockchains/blockchainFactory";
+    import { blockchainRequest } from "../../lib/blockchainRequestHelper.js";
 
     const { t } = useI18n({ useScope: 'global' });
     const emitter = inject('emitter');
 
+    function toggleRow(id) {
+        const index = selectedRows.value.indexOf(id);
+        if (index > -1) {
+            selectedRows.value.splice(index, 1);
+        } else {
+            selectedRows.value.push(id);
+        }
+    }
+
     function saveRows() {
         if (selectedRows && selectedRows.value) {
             // save rows to account
-            let chain = store.getters['AccountStore/getChain'];
-            store.dispatch(
-                "SettingsStore/setChainPermissions",
-                {
-                    chain: chain,
-                    rows: selectedRows.value
-                }
-            );
+            let chain = accountStore.getChain;
+            settingsStore.setChainPermissions({
+                chain: chain,
+                rows: selectedRows.value
+            });
             selectedRows.value = JSON.parse(JSON.stringify(settingsRows.value))
             emitter.emit('selectedRows', true);
         }
@@ -50,17 +62,33 @@
         }
     ]);
 
-    let data = computed(() => {
+    let types = ref([]);
+    watchEffect(async () => {
         // get operations
-        let chain = store.getters['AccountStore/getChain'];
-        let types = getBlockchainAPI(chain).getOperationTypes();
-        return types;
+        let chain = accountStore.getChain;
+        if (!chain) {
+            return;
+        }
+        try {
+            const response = await blockchainRequest({
+                methods: ['getOperationTypes'],
+                chain: chain
+            });
+            types.value = response.getOperationTypes || [];
+        } catch (error) {
+            console.log(error);
+            types.value = [];
+        }
+    });
+
+    let data = computed(() => {
+        return types.value;
     });
 
     let settingsRows = computed(() => {
         // last approved TOTP rows for this chain
-        let chain = store.getters['AccountStore/getChain']
-        let rememberedRows = store.getters['SettingsStore/getChainPermissions'](chain);
+        let chain = accountStore.getChain
+        let rememberedRows = settingsStore.getChainPermissions(chain);
         if (!rememberedRows || !rememberedRows.length) {
             return [];
         }
@@ -94,69 +122,63 @@
 </script>
 
 <template>
-    <div class="bottom p-0">
-        <span>
-            <span>
-                <p style="marginBottom:0px;">
-                    {{ t('common.totp.prompt') }}
-                </p>
-                <p
-                    v-if="!data || !data.length"
-                    outlined
-                    style="marginTop: 5px;"
-                >
-                    {{ t('common.totp.unsupported') }}
-                </p>
-                <ui-table
-                    v-else 
-                    v-model="selectedRows"
-                    :data="data"
-                    :thead="thead"
-                    :tbody="tbody"
-                    :default-col-width="200"
-                    style="height: 250px;"
-                    row-checkbox
-                    selected-key="id"
-                >
-                    <template #method="{ data }">
-                        <div class="method">{{ data.method }}</div>
-                    </template>
-
-                    <template #info="{ data }">
-                        <div class="info">{{ data.info }}</div>
-                    </template>
-                </ui-table>
-                <ui-list>
-                    <ui-item style="padding-left:100px;">
-                        <ui-button
-                            raised
-                            style="margin-right:5px"
-                            icon="arrow_back_ios"
-                            @click="goBack"
+    <div class="space-y-3 p-2">
+        <p class="text-sm">
+            {{ t('common.totp.prompt') }}
+        </p>
+        <p
+            v-if="!data || !data.length"
+            class="text-sm text-muted-foreground"
+        >
+            {{ t('common.totp.unsupported') }}
+        </p>
+        <div v-else class="max-h-[250px] overflow-y-auto">
+            <Table>
+                <TableHeader>
+                    <TableRow>
+                        <TableHead class="w-8" />
+                        <TableHead
+                            v-for="header in thead"
+                            :key="header"
                         >
-                            {{ t('common.qr.back') }}
-                        </ui-button>
-                        <ui-button
-                            v-if="selectedRows && selectedRows.length"
-                            raised
-                            style="margin-right:5px"
-                            icon="save"
-                            @click="saveRows"
+                            {{ header }}
+                        </TableHead>
+                    </TableRow>
+                </TableHeader>
+                <TableBody>
+                    <TableRow
+                        v-for="item in data"
+                        :key="item.id"
+                    >
+                        <TableCell>
+                            <Checkbox
+                                :model-value="selectedRows.includes(item.id)"
+                                @update:model-value="toggleRow(item.id)"
+                            />
+                        </TableCell>
+                        <TableCell
+                            v-for="column in tbody"
+                            :key="column.field"
                         >
-                            {{ t('common.totp.save') }}
-                        </ui-button>
-                        <ui-button
-                            v-else
-                            raised
-                            style="margin-right:5px"
-                            icon="save"
-                            disabled
-                        >
-                            {{ t('common.totp.save') }}
-                        </ui-button>
-                    </ui-item>
-                </ui-list>
-            </span>
-        </span>
+                            {{ column.fn(item) }}
+                        </TableCell>
+                    </TableRow>
+                </TableBody>
+            </Table>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <Button variant="outline" @click="goBack">
+                {{ t('common.qr.back') }}
+            </Button>
+            <Button
+                v-if="selectedRows && selectedRows.length"
+                @click="saveRows"
+            >
+                {{ t('common.totp.save') }}
+            </Button>
+            <Button v-else disabled>
+                {{ t('common.totp.save') }}
+            </Button>
+        </div>
     </div>
 </template>

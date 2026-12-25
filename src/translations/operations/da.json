@@ -3,11 +3,11 @@
     "content": "Indhold"
   },
   "receipt": {
-    "id": "Transaktions-id: { resultID }",
-    "block": "Bloknummer: { resultBlockNum }",
-    "trxNum": "Transaktionsnummer: { resultTrxNum }",
-    "expiration": "Udløb: { resultExpiration }",
-    "signatures": "Signaturer: { resultSignatures }"
+    "id": "Transaktions-id: {resultID}",
+    "block": "Bloknummer: {resultBlockNum}",
+    "trxNum": "Transaktionsnummer: {resultTrxNum}",
+    "expiration": "Udløb: {resultExpiration}",
+    "signatures": "Signaturer: {resultSignatures}"
   },
   "link": {
     "title": "Anmodning om kontolink",
@@ -51,7 +51,7 @@
     "to": "Modtager",
     "amount": "Beløb",
     "memo": "Memo",
-    "request": "App: '{appName}' fra '{origin}' ønsker at starte en overførsel fra { chain }:{ accountName }.",
+    "request": "App: '{appName}' fra '{origin}' ønsker at starte en overførsel fra {chain}:{accountName}.",
     "request_cta": "Vil du udføre det?",
     "accept_btn": "Skilt",
     "reject_btn": "Ignorere",
@@ -66,7 +66,7 @@
       "result": "Følgende rå signatur blev godkendt:"
     },
     "loading": "Indlæser transaktionsoplysninger fra blockchain, vent venligst.",
-    "request": "App: '{appName}' fra '{origin}' har indsendt følgende transaktion for kontoen { chain }:{ accountName }.",
+    "request": "App: '{appName}' fra '{origin}' har indsendt følgende transaktion for kontoen {chain}:{accountName}.",
     "summary": "Denne transaktion indeholder {numOps} operationer, du kan gennemse dem nedenfor.",
     "summary_single": "Denne transaktion indeholder en enkelt handling, du kan gennemse den nedenfor.",
     "request_cta": "Vil du udføre det?",
@@ -86,7 +86,7 @@
   "vote": {
     "title": "Afstemningsanmodning",
     "result": "Afstemningsresultat",
-    "request": "App: '{appName}' fra '{origin}' vil have dig til at stemme på følgende {entity} med kontoen { chain }:{ accountName }",
+    "request": "App: '{appName}' fra '{origin}' vil have dig til at stemme på følgende {entity} med kontoen {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "Godkende",
     "reject_btn": "Ignorere"
@@ -94,7 +94,7 @@
   "message": {
     "title": "Underskriv beskedanmodning",
     "result": "Signer besked resultat",
-    "request": "App: '{appName}' fra '{origin}' vil have dig til at underskrive følgende tekst med kontoen { chain }:{ accountName }",
+    "request": "App: '{appName}' fra '{origin}' vil have dig til at underskrive følgende tekst med kontoen {chain}:{accountName}",
     "request_cta": "",
     "accept_btn": "Godkende",
     "reject_btn": "Ignorere"

@@ -7,15 +7,18 @@ import BalmUIPlus from 'balm-ui/dist/balm-ui-plus'; // BalmJS Team Material Comp
 import 'balm-ui-css';
 
 import router from './router/index.js';
-import store from './store/index';
-import BeetServer from './lib/BeetServer';
+import { pinia } from './stores/index.js';
+import { useSettingsStore } from './stores/settingsStore.js';
+import { useWhitelistStore } from './stores/whitelistStore.js';
 import RendererLogger from './lib/RendererLogger';
 import {i18n} from './lib/i18n.js';
+import { registerWebBridge } from './lib/webHandlers.js';
 
 import 'typeface-roboto';
 import 'typeface-rajdhani';
 
 import './scss/beet.scss';
+import './styles/globals.css';
 
 const logger = new RendererLogger;
 
@@ -25,13 +28,23 @@ window.onerror = function (msg, url, lineNo, columnNo, error) {
   return false;
 };
 
-process.on('unhandledRejection', (reason, p) => {
-  console.log('Unhandled Rejection at: Promise', p, 'reason:', reason);
-  // application specific logging, throwing an error, or other logic here
+window.addEventListener('unhandledrejection', (event) => {
+  console.log('Unhandled Rejection at: Promise', event.promise, 'reason:', event.reason);
+  try {
+    window.electron?.sendError?.({
+      title: 'Unhandled error',
+      message: String(event.reason?.message || event.reason),
+      details: event.reason?.stack || '',
+      context: 'unhandledrejection',
+      logs: []
+    });
+  } catch (error) {
+    console.log(error);
+  }
 });
 
-store.dispatch("SettingsStore/loadSettings");
-store.dispatch("WhitelistStore/loadWhitelist");
+useSettingsStore(pinia).loadSettings();
+useWhitelistStore(pinia).loadWhitelist();
 
 const emitter = mitt();
 const app = createApp({});
@@ -58,10 +71,26 @@ app.use(BalmUI, {
 app.use(BalmUIPlus);
 
 app.use(router);
-app.use(store);
+app.use(pinia);
 app.mount('#app');
 
-BeetServer.initialize(60554, 60555);
+// Reset the wallet's inactivity timer on real user activity (throttled).
+let _lastActivityReset = 0;
+const _resetInactivityTimer = () => {
+  const now = Date.now();
+  if (now - _lastActivityReset < 30000) return;
+  _lastActivityReset = now;
+  try {
+    window.electron?.resetTimer?.();
+  } catch (error) {
+    console.log(error);
+  }
+};
+['click', 'keydown', 'mousemove'].forEach((evt) => {
+  window.addEventListener(evt, _resetInactivityTimer, { passive: true });
+});
+
+registerWebBridge();
 
 emitter.on('i18n', (data) => {
   i18n.global.locale.value = data

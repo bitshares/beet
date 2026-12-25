@@ -2,11 +2,16 @@ module.exports = {
     root: true,
     env: {
       node: true,
-      'vue/setup-compiler-macros': true
+      browser: true,
+      es2022: true
+    },
+    parserOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module'
     },
     extends: [
         "eslint:recommended",
-        'plugin:vue/vue3-recommended'
+        'plugin:vue/recommended'
     ],
     plugins: [
         'vue'
