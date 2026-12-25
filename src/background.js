@@ -25,7 +25,6 @@ import {
   powerMonitor
 } from 'electron';
 import mitt from 'mitt';
-import sha256 from "crypto-js/sha256.js";
 import sha512 from "crypto-js/sha512.js";
 import aes from "crypto-js/aes.js";
 import ENC from 'crypto-js/enc-utf8.js';
@@ -41,6 +40,16 @@ import BitShares from './lib/blockchains/BitShares.js';
 import Bitcoin from './lib/blockchains/Bitcoin.js';
 import BTSWalletHandler from './lib/blockchains/bitshares/BTSWalletHandler.js';
 import BeetServer from './lib/BeetServer.js';
+import { parseDeeplink } from './lib/deeplinkParser.js';
+import { setMainRuntime } from './lib/mainRuntime.js';
+import {
+    decryptAndSign,
+    derivePubkeys,
+    calculateFee,
+    getRequiredSignatures,
+    decryptAndCreateMemo
+} from './lib/mainChain.js';
+import { dispatchApi } from './lib/mainApi.js';
 import { readDocFile, readManifest } from './lib/docsReader.js';
 import { PrivateKey } from 'bitsharesjs';
 
@@ -530,7 +539,7 @@ ipcMain.on('modalError', (event, arg) => {
     delete modalWindows[arg.id];
   }
   if (modalRequests[arg.id]) {
-    modalRequests[arg.id].reject(arg);
+    modalRequests[arg.id].event.sender.send(`popupRejected_${arg.id}`, arg);
     delete modalRequests[arg.id];
   }
 });
@@ -669,27 +678,26 @@ const createWindow = async () => {
       }
   });
 
-  ipcMain.on('notify', (event, arg) => {
-      if (!validateSender(event.senderFrame)) return;
-      logger.debug("notify");
+  const showNotification = (arg) => {
+      logger.debug('notify');
       const NOTIFICATION_TITLE = 'Beet wallet notification';
-      const NOTIFICATION_BODY = arg == 'request' ? "Beet has received a new request." : arg;
+      const NOTIFICATION_BODY = arg == 'request' ? 'Beet has received a new request.' : arg;
 
-      if (os.platform === 'win32')
-      {
+      if (os.platform === 'win32') {
           app.setAppUserModelId(app.name);
       }
 
-      function showNotification () {
-        new Notification({
+      new Notification({
           title: NOTIFICATION_TITLE,
           subtitle: 'subtitle',
           body: NOTIFICATION_BODY,
           icon: __dirname + '/img/beet-tray.png',
-        }).show()
-      }
+      }).show();
+  };
 
-      showNotification();
+  ipcMain.on('notify', (event, arg) => {
+      if (!validateSender(event.senderFrame)) return;
+      showNotification(arg);
   });
 
   // ---------------------------------------------------------------------
@@ -839,6 +847,8 @@ const createWindow = async () => {
       return instance;
   };
 
+  const BTS_CHAINS = ['BTS', 'BTS_TEST'];
+
   const disconnectMainBlockchains = async () => {
       for (const chain of Object.keys(_mainBlockchains)) {
           try { await _mainBlockchains[chain].disconnect?.(); } catch (error) { console.log(error); }
@@ -869,6 +879,11 @@ const createWindow = async () => {
 
       const blockchain = await getMainBlockchain(chain, node || null);
       const responses = {};
+      const blockchainActions = [
+          Actions.INJECTED_CALL,
+          Actions.TRANSFER,
+          Actions.VOTE_FOR
+      ];
 
       for (const method of methods) {
           switch (method) {
@@ -982,6 +997,92 @@ const createWindow = async () => {
                       : null;
                   break;
               }
+              case 'totpDeeplink': {
+                  const apiobj = await parseDeeplink(
+                      arg.requestContent, 'totp', chain, blockchain,
+                      blockchainActions, arg.allowedOperations, arg.currentCode
+                  );
+                  if (apiobj) {
+                      responses[method] = await dispatchApi(
+                          apiobj, arg.allowedOperations || []
+                      );
+                  }
+                  break;
+              }
+              case 'getRawLink': {
+                  const apiobj = await parseDeeplink(
+                      arg.requestBody, 'raw', chain, blockchain,
+                      blockchainActions, arg.allowedOperations, null
+                  );
+                  if (apiobj) {
+                      responses[method] = await dispatchApi(
+                          apiobj, arg.allowedOperations || []
+                      );
+                  }
+                  break;
+              }
+              case 'localFileUpload': {
+                  const apiobj = await parseDeeplink(
+                      arg.fileData, 'local', chain, blockchain,
+                      blockchainActions, arg.allowedOperations, null
+                  );
+                  if (apiobj) {
+                      responses[method] = await dispatchApi(
+                          apiobj, arg.allowedOperations || []
+                      );
+                  }
+                  break;
+              }
+              case 'processQR': {
+                  let parsedData;
+                  try {
+                      parsedData = JSON.parse(arg.qrData);
+                  } catch (error) {
+                      console.log({ error, location: 'processQR.parse' });
+                      break;
+                  }
+
+                  if (!BTS_CHAINS.includes(chain)) {
+                      break;
+                  }
+
+                  let qrTX;
+                  try {
+                      qrTX = await blockchain.handleQR(JSON.stringify(parsedData));
+                  } catch (error) {
+                      console.log({ error, location: 'processQR.handleQR' });
+                      break;
+                  }
+                  if (!qrTX) break;
+
+                  let authorizedUse = false;
+                  for (let i = 0; i < qrTX.operations.length; i++) {
+                      if (
+                          arg.allowedOperations &&
+                          arg.allowedOperations.includes(qrTX.operations[i][0])
+                      ) {
+                          authorizedUse = true;
+                          break;
+                      }
+                  }
+                  if (!authorizedUse) {
+                      console.log(`Unauthorized QR use of ${chain} blockchain operation`);
+                      break;
+                  }
+
+                  responses[method] = await dispatchApi({
+                      type: Actions.INJECTED_CALL,
+                      id: uuidv4(),
+                      payload: {
+                          origin: 'localhost',
+                          appName: 'qr',
+                          browser: arg.qrChoice,
+                          params: qrTX.toObject(),
+                          chain: chain
+                      }
+                  }, arg.allowedOperations || []);
+                  break;
+              }
               case 'verifyAccount':
                   try {
                       responses[method] = await blockchain.verifyAccount(arg.accountname, arg.authorities || {});
@@ -1031,68 +1132,44 @@ const createWindow = async () => {
 
   ipcMain.handle('decryptAndSign', async (event, arg) => {
       if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
-      const { encryptedKey, chain, operation, broadcast = true, node } = arg || {};
-
-      const wif = decryptKeyWithSeed(encryptedKey);
-      if (!wif) throw new Error('Key decryption failed');
-
-      const blockchain = await getMainBlockchain(chain, node || null);
-      const transaction = await blockchain.sign(operation, wif);
-
-      if (broadcast === false) {
-          return { signed: transaction && transaction.toObject ? transaction.toObject() : transaction };
-      }
-
-      const result = await blockchain.broadcast(transaction);
-      return { result };
+      return decryptAndSign(arg || {});
   });
 
   ipcMain.handle('derivePubkeys', async (event, arg) => {
       if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
-      const { encryptedKeys, chain } = arg || {};
-      const prefix = chain === 'BTS_TEST' ? 'TEST' : 'BTS';
-      const pubkeys = { active: null, owner: null };
-      for (const keyType of ['active', 'owner']) {
-          const enc = encryptedKeys && encryptedKeys[keyType];
-          if (!enc) continue;
-          const wif = decryptKeyWithSeed(enc);
-          if (!wif) continue;
-          try {
-              pubkeys[keyType] = PrivateKey.fromWif(wif).toPublicKey().toPublicKeyString(prefix);
-          } catch (error) {
-              console.log({ error, location: 'derivePubkeys', keyType });
-          }
-      }
-      return pubkeys;
+      return derivePubkeys(arg || {});
   });
 
   ipcMain.handle('calculateFee', async (event, arg) => {
       if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
-      const { chain, operation, node } = arg;
-      const blockchain = await getMainBlockchain(chain, node || null);
-      return { calculateFee: await blockchain.calculateFee(operation) };
+      return calculateFee(arg || {});
   });
 
   ipcMain.handle('getRequiredSignatures', async (event, arg) => {
       if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
-      const { chain, operation, availableKeys, node } = arg;
-      const blockchain = await getMainBlockchain(chain, node || null);
-      return { getRequiredSignatures: await blockchain.getRequiredSignatures(operation, availableKeys) };
+      return getRequiredSignatures(arg || {});
   });
 
   ipcMain.handle('decryptAndCreateMemo', async (event, arg) => {
       if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');
-      const { chain, encryptedKey, from, to, nonce, message, node } = arg;
-      const memoKey = decryptKeyWithSeed(encryptedKey);
-      if (!memoKey) throw new Error('Key decryption failed');
-      const blockchain = await getMainBlockchain(chain, node || null);
-      return blockchain._createMemoObjectFromKeys(from, to, nonce ?? null, message, memoKey);
+      return decryptAndCreateMemo(arg || {});
+  });
+
+  setMainRuntime({
+      getMainWindow: () => mainWindow,
+      getSeed: _getSeed,
+      isUnlocked: () => !!_encryptedSeed,
+      getBlockchain: getMainBlockchain,
+      resetTimeout: _resetTimeout,
+      notify: showNotification,
+      createModal,
+      createReceipt
   });
 
   // ---------------------------------------------------------------------
   // Local web server (socket.io) lifecycle.
-  // The server runs in the main process; wallet interactions are delegated
-  // to the renderer through the web* IPC bridge.
+  // The server and all wallet/chain authorization run in the main process;
+  // only narrow store/UI queries are delegated to the renderer.
   // ---------------------------------------------------------------------
   ipcMain.handle('launchServer', async (event, arg) => {
       if (!validateMainSender(event.senderFrame)) throw new Error('Unauthorized');

@@ -27,9 +27,7 @@ export const SEND_CHANNELS = Object.freeze([
     'modalError',
     'log',
     'closeServer',
-    'webAuthResponse',
-    'webLinkResponse',
-    'webApiResponse',
+    'webStoreResponse',
 ]);
 
 // Channels that the renderer calls via ipcRenderer.invoke()
@@ -54,9 +52,7 @@ export const LISTEN_CHANNELS = Object.freeze([
     'forceLogout',
     'rawdeeplink',
     'deeplink',
-    'webAuthRequest',
-    'webLinkRequest',
-    'webApiRequest',
+    'webStoreRequest',
     'activePopups',
 ]);
 

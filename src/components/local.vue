@@ -10,14 +10,11 @@
     const settingsStore = useSettingsStore();
     import { ref, computed, inject, watchEffect } from 'vue';
     import { useI18n } from 'vue-i18n';
-    import { v4 as uuidv4 } from 'uuid';
 
     import AccountSelect from "./account-select";
     import Operations from "./blockchains/operations";
-    import * as Actions from '../lib/Actions';
 
     import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
-    import { requestApi } from "../lib/webHandlers.js";
 
     const { t } = useI18n({ useScope: 'global' });
     const emitter = inject('emitter');
@@ -93,119 +90,31 @@
     }
 
     function onChange(a) {
-        const file = a[0].sourceFile;
+        const file = a && a.target && a.target.files
+            ? a.target.files[0]
+            : a[0].sourceFile;
+
         file.text().then(async (data) => {
             inProgress.value = true;
 
-            let request;
+            let response;
             try {
-                request = JSON.parse(data);
+                response = await blockchainRequest({
+                    methods: ["localFileUpload"],
+                    chain: accountStore.getChain,
+                    fileData: data,
+                    allowedOperations: settingsRows.value || []
+                });
             } catch (error) {
                 console.log(error);
                 inProgress.value = false;
-                return;
-            }
-
-            if (
-                !request
-                || !request.id
-                || !request.payload
-                || !request.payload.chain
-                || !request.payload.method
-                || request.payload.method === Actions.INJECTED_CALL && !request.payload.params
-            ) {
-                console.log('invalid request format')
-                inProgress.value = false;
-                return;
-            }
-
-            let requestedChain = request.payload.chain;
-            let chain = accountStore.getChain;
-            if (!requestedChain || chain !== requestedChain) {
-                console.log("Incoming uploaded request for wrong chain");
                 window.electron.notify(t("common.local.promptFailure"));
-                inProgress.value = false;
                 return;
             }
 
-            if (!Object.keys(Actions).map(key => Actions[key]).includes(request.payload.method)) {
-                console.log("Unsupported request type rejected");
-                return;
-            }
-
-            
-            let blockchainActions = [
-                Actions.TRANSFER,
-                Actions.VOTE_FOR,
-                Actions.INJECTED_CALL
-            ];
-
-            let apiobj = {
-                id: request.id,
-                type: request.payload.method,
-                payload: request.payload
-            };
-
-            if (!blockchainActions.includes(apiobj.type)) {
-                console.log('Unsupported request type rejected')
-                inProgress.value = false;
-                return;
-            }
-
-            if (!settingsRows.value.includes(apiobj.type)) {
-                console.log("Unauthorized beet operation")
-                inProgress.value = false;
-                return;
-            }
-
-            if (apiobj.type === Actions.INJECTED_CALL) {
-                let operations = [];
-                try {
-                    const parsed = await blockchainRequest({
-                        methods: ["getOperations"],
-                        chain: chain,
-                        params: request.payload.params
-                    });
-                    operations = parsed.getOperations || [];
-                } catch (error) {
-                    console.log(error)
-                }
-
-                let authorizedUse = false;
-                for (let i = 0; i < operations.length; i++) {
-                    let operation = operations[i];
-                    if (settingsRows.value && settingsRows.value.includes(operation[0])) {
-                        authorizedUse = true;
-                        break;
-                    }
-                }
-
-                if (!authorizedUse) {
-                    console.log(`Unauthorized use of local ${chain} blockchain operation`);              
-                    inProgress.value = false;
-                    return;
-                }
-                console.log("Authorized use of local json upload")
-            }
-
-            let account = accountStore.getCurrentSafeAccount();
-            if (!account) {
-                console.log('No account')
-                inProgress.value = false;
-                return;
-            }
-
-            let status;
-            try {
-                status = await requestApi(apiobj);
-            } catch (error) {
-                console.log(error || "No status")
-                inProgress.value = false;
-                return;
-            }
-
-            if (!status || !status.result || status.result.isError || status.result.canceled) {
-                console.log("Issue occurred in approved prompt");
+            if (!response || !response.localFileUpload) {
+                console.log("Local JSON request was not processed");
+                window.electron.notify(t("common.local.promptFailure"));
                 inProgress.value = false;
                 return;
             }

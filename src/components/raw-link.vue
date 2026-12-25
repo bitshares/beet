@@ -13,9 +13,7 @@
     import { useI18n } from "vue-i18n";
 
     import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
-    import { requestApi } from "../lib/webHandlers.js";
     import AccountSelect from "./account-select";
-    import * as Actions from "../lib/Actions";
     import router from "../router/index.js";
 
 
@@ -95,157 +93,38 @@
 
     let deepLinkInProgress = ref(false);
     window.electron.onRawDeepLink(async (args) => {
-        /**
-         * Raw Deeplink
-         */
-        if (
-            !walletStore.isUnlocked ||
-            router.currentRoute.value.path != "/raw-link"
-        ) {
+        if (!walletStore.isUnlocked || router.currentRoute.value.path != "/raw-link") {
             console.log("Wallet must be unlocked for raw deeplinks to work.");
             window.electron.notify(t("common.raw.promptFailure"));
             return;
         }
 
+        window.electron.resetTimer();
         deepLinkInProgress.value = true;
 
-        let processedRequest;
+        let response;
         try {
-            processedRequest = decodeURIComponent(args.request);
-        } catch (error) {
-            console.log("Processing request failed");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        let request;
-        try {
-            request = JSON.parse(processedRequest);
+            response = await blockchainRequest({
+                methods: ["getRawLink"],
+                chain: accountStore.getChain,
+                requestBody: args.request,
+                allowedOperations: settingsRows.value || []
+            });
         } catch (error) {
             console.log(error);
             deepLinkInProgress.value = false;
+            window.electron.notify(t("common.raw.failed"));
             return;
         }
 
-        if (
-            !request ||
-            !request.id ||
-            !request.payload ||
-            !request.payload.chain ||
-            !request.payload.method ||
-            (request.payload.method === Actions.INJECTED_CALL &&
-                !request.payload.params)
-        ) {
-            console.log("invalid request format");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        let requestedChain = args.chain || request.payload.chain;
-        let chain = accountStore.getChain;
-        if (!requestedChain || chain !== requestedChain) {
-            console.log("Incoming deeplink request for wrong chain");
+        if (!response || !response.getRawLink) {
+            console.log("Raw deeplink was not processed");
             window.electron.notify(t("common.raw.failed"));
             deepLinkInProgress.value = false;
             return;
         }
 
-        if (
-            !Object.keys(Actions)
-                .map((key) => Actions[key])
-                .includes(request.payload.method)
-        ) {
-            console.log("Unsupported request type rejected");
-            return;
-        }
-
-        let blockchainActions = [
-            Actions.TRANSFER,
-            Actions.VOTE_FOR,
-            Actions.INJECTED_CALL,
-        ];
-
-        let apiobj = {
-            id: request.id,
-            type: request.payload.method,
-            payload: request.payload,
-        };
-
-        if (!blockchainActions.includes(apiobj.type)) {
-            console.log("Unsupported request type rejected");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        if (settingsRows.value && !settingsRows.value.includes(apiobj.type)) {
-            console.log("Unauthorized beet operation");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        if (apiobj.type === Actions.INJECTED_CALL) {
-            let operations = [];
-            try {
-                const parsed = await blockchainRequest({
-                    methods: ["getOperations"],
-                    chain: chain,
-                    params: request.payload.params
-                });
-                operations = parsed.getOperations || [];
-            } catch (error) {
-                console.log(error);
-            }
-
-            let authorizedUse = false;
-            for (let i = 0; i < operations.length; i++) {
-                let operation = operations[i];
-                if (
-                    settingsRows.value &&
-                    settingsRows.value.includes(operation[0])
-                ) {
-                    authorizedUse = true;
-                    break;
-                }
-            }
-
-            if (!authorizedUse) {
-                console.log(
-                    `Unauthorized use of raw deeplinked ${chain} blockchain operation`
-                );
-                deepLinkInProgress.value = false;
-                return;
-            }
-        //console.log("Authorized use of raw deeplinks")
-        }
-
-        let account = accountStore.getCurrentSafeAccount();
-        if (!account) {
-            console.log("No account");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        let status;
-        try {
-            status = await requestApi(apiobj);
-        } catch (error) {
-            console.log(error || "No status");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        if (
-            !status ||
-            !status.result ||
-            status.result.isError ||
-            status.result.canceled
-        ) {
-            console.log("Issue occurred in approved prompt");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        console.log(status);
+        console.log(response.getRawLink);
         deepLinkInProgress.value = false;
     });
 </script>

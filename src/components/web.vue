@@ -2,15 +2,17 @@
     import { Button } from "../components/ui/button";
     import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../components/ui/card";
     import { Alert, AlertDescription } from "../components/ui/alert";
+    import { Badge } from "../components/ui/badge";
     import { useWalletStore } from "../stores/walletStore.js";
     const walletStore = useWalletStore();
     import { useAccountStore } from "../stores/accountStore.js";
     const accountStore = useAccountStore();
-    import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+    import { ref, computed, watch, onMounted } from 'vue';
     import { useI18n } from 'vue-i18n';
     import router from '../router/index.js';
     import BeetDB from '../lib/BeetDB.js';
     import { blockchainRequest } from '../lib/blockchainRequestHelper.js';
+    import AccountSelect from "./account-select";
 
     const { t } = useI18n({ useScope: 'global' });
 
@@ -22,6 +24,7 @@
     let sslCert = ref();
     let serverOnline = ref(false);
     let inProgress = ref(false);
+    let proceed = ref(false);
 
     const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
@@ -93,6 +96,12 @@
         }
     }
 
+    watch(proceed, (value) => {
+        if (value && !serverOnline.value) {
+            launchServer();
+        }
+    });
+
     onMounted(async () => {
         if (!walletStore.isUnlocked) {
             console.log('logging user out...');
@@ -115,11 +124,6 @@
             await lookupSSL();
         }
     });
-
-    onBeforeUnmount(() => {
-        // Leave the server running if the user navigates away; it is a
-        // background service. Use the close button to stop it explicitly.
-    });
 </script>
 
 <template>
@@ -136,43 +140,78 @@
                     </Alert>
 
                     <template v-else>
+                        <AccountSelect />
+
                         <p class="text-sm">
                             {{ t('common.www.chosen', { chain: chain }) }}
                         </p>
 
-                        <Alert>
-                            <AlertDescription>
-                                {{ sslCert ? t('common.www.ready') : t('common.www.prompt') }}
-                            </AlertDescription>
-                        </Alert>
+                        <template v-if="!proceed">
+                            <div class="flex gap-2">
+                                <Button
+                                    variant="outline"
+                                    class="flex-1"
+                                    @click="proceed = true"
+                                >
+                                    {{ t('yes') }}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    class="flex-1"
+                                    @click="router.replace('/dashboard')"
+                                >
+                                    {{ t('no') }}
+                                </Button>
+                            </div>
+                        </template>
 
-                        <p v-if="serverOnline" class="text-sm">
-                            HTTP: {{ serverOnline.http ? t('common.www.yes') : t('common.www.no') }} &mdash;
-                            HTTPS: {{ serverOnline.https ? t('common.www.yes') : t('common.www.no') }}
-                        </p>
+                        <template v-else>
+                            <Alert>
+                                <AlertDescription>
+                                    {{ sslCert ? t('common.www.ready') : t('common.www.prompt') }}
+                                </AlertDescription>
+                            </Alert>
+
+                            <div class="flex flex-wrap gap-2">
+                                <Badge :variant="serverOnline && serverOnline.http ? 'default' : 'secondary'">
+                                    HTTP: {{ serverOnline && serverOnline.http ? t('common.www.yes') : t('common.www.no') }}
+                                </Badge>
+                                <Badge :variant="serverOnline && serverOnline.https ? 'default' : 'secondary'">
+                                    HTTPS: {{ serverOnline && serverOnline.https ? t('common.www.yes') : t('common.www.no') }}
+                                </Badge>
+                            </div>
+
+                            <Button
+                                v-if="serverOnline && !inProgress"
+                                variant="outline"
+                                class="w-full"
+                                @click="closeServer"
+                            >
+                                {{ t('common.www.exit') }}
+                            </Button>
+                            <Button
+                                v-if="!serverOnline && !inProgress"
+                                variant="outline"
+                                class="w-full"
+                                @click="launchServer"
+                            >
+                                {{ t('common.www.init') }}
+                            </Button>
+                            <Button
+                                v-if="inProgress"
+                                disabled
+                                class="w-full"
+                            >
+                                {{ t('common.www.loading') }}
+                            </Button>
+                        </template>
 
                         <Button
-                            v-if="!serverOnline && !inProgress"
-                            variant="outline"
+                            variant="ghost"
                             class="w-full"
-                            @click="launchServer"
+                            @click="router.replace('/dashboard')"
                         >
-                            {{ t('common.www.init') }}
-                        </Button>
-                        <Button
-                            v-if="serverOnline && !inProgress"
-                            variant="outline"
-                            class="w-full"
-                            @click="closeServer"
-                        >
-                            {{ t('common.www.exit') }}
-                        </Button>
-                        <Button
-                            v-if="inProgress"
-                            disabled
-                            class="w-full"
-                        >
-                            {{ t('common.www.loading') }}
+                            {{ t('common.back_btn') }}
                         </Button>
                     </template>
                 </CardContent>

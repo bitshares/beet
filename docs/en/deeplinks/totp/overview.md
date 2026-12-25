@@ -18,7 +18,7 @@ The code expires with its window (60 seconds, 3 or 10 minutes), so the payload c
 
 Two formats are accepted:
 
-### v1 (current)
+### v1 (only supported format)
 
 XChaCha20-Poly1305 with a key derived by a single SHA-256 of the passcode.
 
@@ -35,11 +35,7 @@ Wire format before Base64:
 version(1) | nonce(24) | ciphertext_with_tag
 ```
 
-The version byte is `0x01`. A fast KDF is appropriate because the passcode is single-use and short-lived; a memory-hard KDF would only slow the dApp down.
-
-### Legacy (accepted for compatibility)
-
-Older clients encrypted with AES, keyed directly by the passcode, then base64-encoded the ciphertext and base64-encoded it again for transport. Beet still accepts this format so existing integrations keep working.
+The version byte is `0x01`; any other version is rejected. The payload is base64-encoded once for the wire and the wallet decodes it before decrypting. A fast KDF is appropriate because the passcode is single-use and short-lived; a memory-hard KDF would only slow the dApp down.
 
 ## Setup
 

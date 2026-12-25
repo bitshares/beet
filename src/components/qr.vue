@@ -10,18 +10,14 @@
     const settingsStore = useSettingsStore();
     import { ref, computed, inject, watchEffect } from 'vue';
     import { useI18n } from 'vue-i18n';
-    import { v4 as uuidv4 } from 'uuid';
 
     import AccountSelect from "./account-select";
     import Operations from "./blockchains/operations";
     import QRDrag from "./qr/Drag";
     import QRScan from "./qr/Scan";
     import QRUpload from "./qr/Upload";
-    import * as Actions from '../lib/Actions';
 
-    import { injectedCall } from '../lib/apiUtils.js';
     import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
-    import { requestApi } from "../lib/webHandlers.js";
 
     const { t } = useI18n({ useScope: 'global' });
     const emitter = inject('emitter');
@@ -32,80 +28,32 @@
 
     emitter.on('detectedQR', async (data) => {
         qrInProgress.value = true;
-        // check if valid operation in QR code
-        let refChain = accountStore.getChain;
 
-        let qrTX;
+        let response;
         try {
-            const response = await blockchainRequest({
-                methods: ["handleQR"],
-                chain: refChain,
-                contents: data
+            response = await blockchainRequest({
+                methods: ["processQR"],
+                chain: accountStore.getChain,
+                qrChoice: qrChoice.value,
+                qrData: data,
+                allowedOperations: settingsRows.value || []
             });
-            qrTX = response.handleQR;
         } catch (error) {
             console.log(error);
-            window.electron.notify(t("common.qr.promptFailure"));
             qrInProgress.value = false;
+            window.electron.notify(t("common.qr.promptFailure"));
             return;
         }
 
-        if (!qrTX) {
-            console.log("Couldn't process scanned QR code, sorry.")
-            window.electron.notify(t("common.qr.promptFailure"));
+        if (!response || !response.processQR) {
+            console.log("QR code was not processed");
             qrInProgress.value = false;
+            window.electron.notify(t("common.qr.promptFailure"));
             return;
         }
 
-        let authorizedUse = false;
-        for (let i = 0; i < qrTX.operations.length; i++) {
-            let operation = qrTX.operations[i];
-            if (settingsRows.value && settingsRows.value.includes(operation[0])) {
-                authorizedUse = true;
-                break;
-            }
-        }
-
-        if (!authorizedUse) {
-            console.log(`Unauthorized QR use of ${refChain} blockchain operation`);
-            window.electron.notify(t("common.qr.promptFailure"));
-            qrInProgress.value = false;
-            return;
-        }
-
+        console.log(response.processQR);
         isValidQR.value = true;
-        console.log('Authorized use of QR codes');
-
-        let apiobj = {
-            type: Actions.INJECTED_CALL,
-            id: await uuidv4(),
-            payload: {
-                origin: 'localhost',
-                appName: 'qr',
-                browser: qrChoice.value,
-                params: qrTX.transaction,
-                chain: refChain
-            }
-        }
-
-        let status;
-        try {
-            status = await requestApi(apiobj);
-        } catch (error) {
-            console.log(error)
-            window.electron.notify(t("common.qr.promptFailure"));
-            qrInProgress.value = false;
-            return;
-        }
-
-        if (!status || !status.result || status.result.isError || status.result.canceled) {
-            console.log("Issue occurred in approved prompt");
-            window.electron.notify(t("common.qr.promptFailure"));
-            qrInProgress.value = false;
-            return;
-        }
-
-        console.log(status);
         window.electron.notify(t("common.qr.prompt_success"));
         qrInProgress.value = false;
     });

@@ -14,12 +14,9 @@
     import { onMounted, watchEffect, watch, ref, computed, inject } from 'vue';
     import { useI18n } from 'vue-i18n';
 
-    import { decryptTOTP } from "../lib/totp-crypto.js";
 
     import { blockchainRequest } from "../lib/blockchainRequestHelper.js";
-    import { requestApi } from "../lib/webHandlers.js";
     import AccountSelect from "./account-select";
-    import * as Actions from '../lib/Actions';
     import router from '../router/index.js';
 
 
@@ -163,156 +160,44 @@
 
     let deepLinkInProgress = ref(false);
     window.electron.onDeepLink(async (args) => {
-        /**
-         * Deeplink
-         */
         if (!walletStore.isUnlocked || router.currentRoute.value.path != "/totp") {
             console.log("Wallet must be unlocked for deeplinks to work.");
             window.electron.notify(t("common.totp.promptFailure"));
             return;
         }
 
-        deepLinkInProgress.value = true;
         if (!currentCode.value) {
-            console.log('No auth key')
-            deepLinkInProgress.value = false;
+            console.log('No auth key');
             return;
         }
 
-        let processedRequest;
-        try {
-            processedRequest = decodeURIComponent(args.request);
-        } catch (error) {
-            console.log('Processing request failed')
-            deepLinkInProgress.value = false;
-            return;
-        }
-        
-        let decryptedData;
-        try {
-            decryptedData = decryptTOTP(processedRequest, currentCode.value);
-        } catch (error) {
-            console.log(error);
-            deepLinkInProgress.value = false;
-            return;
-        }
+        window.electron.resetTimer();
+        deepLinkInProgress.value = true;
 
-        let request;
+        let response;
         try {
-            request = JSON.parse(decryptedData);
+            response = await blockchainRequest({
+                methods: ["totpDeeplink"],
+                chain: accountStore.getChain,
+                requestContent: args.request,
+                currentCode: currentCode.value,
+                allowedOperations: settingsRows.value || []
+            });
         } catch (error) {
             console.log(error);
             deepLinkInProgress.value = false;
+            window.electron.notify(t("common.totp.failed"));
             return;
         }
 
-        if (
-            !request
-            || !request.id
-            || !request.payload
-            || !request.payload.chain
-            || !request.payload.method
-            || request.payload.method === Actions.INJECTED_CALL && !request.payload.params
-        ) {
-            console.log('invalid request format')
-            deepLinkInProgress.value = false;
-            return;
-        }
-        
-        let requestedChain = args.chain || request.payload.chain;
-        let chain = accountStore.getChain;
-        if (!requestedChain || chain !== requestedChain) {
-            console.log("Incoming deeplink request for wrong chain");
+        if (!response || !response.totpDeeplink) {
+            console.log("TOTP deeplink was not processed");
             window.electron.notify(t("common.totp.failed"));
             deepLinkInProgress.value = false;
             return;
         }
 
-        if (!Object.keys(Actions).map(key => Actions[key]).includes(request.payload.method)) {
-            console.log("Unsupported request type rejected");
-            return;
-        }
-
-        let blockchainActions = [
-            Actions.TRANSFER,
-            Actions.VOTE_FOR,
-            Actions.INJECTED_CALL
-        ];
-
-        let apiobj = {
-            id: request.id,
-            type: request.payload.method,
-            payload: request.payload
-        };
-
-        if (!blockchainActions.includes(apiobj.type)) {
-            console.log({
-                msg: "Unsupported request type rejected",
-                apiobj
-            })
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        if (!settingsRows.value.includes(apiobj.type)) {
-            console.log("Unauthorized beet operation")
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        if (apiobj.type === Actions.INJECTED_CALL) {
-            let operations = [];
-            try {
-                const parsed = await blockchainRequest({
-                    methods: ["getOperations"],
-                    chain: chain,
-                    params: request.payload.params
-                });
-                operations = parsed.getOperations || [];
-            } catch (error) {
-                console.log(error)
-            }
-
-            let authorizedUse = false;
-            for (let i = 0; i < operations.length; i++) {
-                let operation = operations[i];
-                if (settingsRows.value && settingsRows.value.includes(operation[0])) {
-                    authorizedUse = true;
-                    break;
-                }
-            }
-
-            if (!authorizedUse) {
-                console.log(`Unauthorized use of deeplinked ${chain} blockchain operation`);              
-                deepLinkInProgress.value = false;
-                return;
-            }
-            console.log("Authorized use of deeplinks")
-        }
-
-        let account = accountStore.getCurrentSafeAccount();
-        if (!account) {
-            console.log('No account')
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        let status;
-        try {
-            status = await requestApi(apiobj);
-        } catch (error) {
-            console.log({error: error || "No status"});
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        if (!status || !status.result || status.result.isError || status.result.canceled) {
-            console.log("Issue occurred in approved prompt");
-            deepLinkInProgress.value = false;
-            return;
-        }
-
-        console.log(status);
+        console.log(response.totpDeeplink);
         deepLinkInProgress.value = false;
     })
 </script>

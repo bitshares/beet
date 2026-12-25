@@ -41,18 +41,10 @@ contextBridge.exposeInMainWorld('electron', {
     closeServer: () => safeSend('closeServer'),
     fetchSSL: () => safeInvoke('fetchSSL'),
     getSafeStorageBackend: () => safeInvoke('getSafeStorageBackend'),
-    onWebAuthRequest: (func) => {
-        safeOn('webAuthRequest', func);
+    onWebStoreRequest: (func) => {
+        safeOn('webStoreRequest', func);
     },
-    webAuthResponse: (args) => safeSend('webAuthResponse', args),
-    onWebLinkRequest: (func) => {
-        safeOn('webLinkRequest', func);
-    },
-    webLinkResponse: (args) => safeSend('webLinkResponse', args),
-    onWebApiRequest: (func) => {
-        safeOn('webApiRequest', func);
-    },
-    webApiResponse: (args) => safeSend('webApiResponse', args),
+    webStoreResponse: (args) => safeSend('webStoreResponse', args),
 
     // Listening for raw/totp deeplink triggers
     onRawDeepLink: (func) => {

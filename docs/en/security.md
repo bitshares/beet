@@ -29,9 +29,6 @@ Beet uses separate schemes for long-lived wallet data and short-lived deeplinks:
 |----------|----------------|--------|-----------|
 | Wallet data & backups | SHA-512 password hash | AES | Compatibility with historical wallets |
 | TOTP deeplinks (v1) | SHA-256 | XChaCha20-Poly1305 | Transient payloads - fast, authenticated |
-| TOTP deeplinks (legacy) | Passcode directly | AES | Kept so existing integrators keep working |
-
-Both deeplink schemes are short-lived and the wallet accepts the legacy format only as a fallback.
 
 ## Backup Security
 

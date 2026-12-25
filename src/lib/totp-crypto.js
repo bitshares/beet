@@ -1,6 +1,5 @@
 /**
  * @file TOTP deeplink encryption - XChaCha20-Poly1305 + SHA-256 KDF,
- * with a legacy AES fallback.
  *
  * ## Why this design
  *
@@ -11,8 +10,6 @@
  * A single SHA-256 hash of the passcode is used instead, with
  * XChaCha20-Poly1305 for authenticated encryption.
  *
- * The wallet still accepts the legacy AES format produced by older Beet
- * versions, so existing deeplink integrators keep working.
  *
  * ## Wire format (v1)
  *
@@ -20,8 +17,8 @@
  * Base64( version(1) | nonce(24) | ciphertext_with_tag )
  * ```
  *
- * The leading version byte (0x01) distinguishes this format from the legacy
- * AES payload (which base64-decodes to the text "Salted__...").
+ * The leading version byte (0x01) allows future cryptographic upgrades; any
+ * other version is rejected.
  *
  * @module totp-crypto
  */
@@ -29,8 +26,6 @@
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { randomBytes, utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import aes from 'crypto-js/aes.js';
-import ENC from 'crypto-js/enc-utf8.js';
 
 /** @type {number} Wire format version byte. */
 const VERSION_BYTE = 0x01;
@@ -100,26 +95,30 @@ export function encryptTOTP(plaintext, code) {
         throw new Error('TOTP code must be a non-empty string');
     }
 
-    const nonce = randomBytes(NONCE_LENGTH);
-    const ciphertext = xchacha20poly1305(deriveKey(code), nonce).encrypt(
-        utf8ToBytes(plaintext)
-    );
+    const key = deriveKey(code);
+    let ciphertext;
+    try {
+        const nonce = randomBytes(NONCE_LENGTH);
+        ciphertext = xchacha20poly1305(key, nonce).encrypt(
+            utf8ToBytes(plaintext)
+        );
 
-    const output = new Uint8Array(1 + NONCE_LENGTH + ciphertext.length);
-    output[0] = VERSION_BYTE;
-    output.set(nonce, 1);
-    output.set(ciphertext, 1 + NONCE_LENGTH);
+        const output = new Uint8Array(1 + NONCE_LENGTH + ciphertext.length);
+        output[0] = VERSION_BYTE;
+        output.set(nonce, 1);
+        output.set(ciphertext, 1 + NONCE_LENGTH);
 
-    return bytesToBase64(output);
+        return bytesToBase64(output);
+    } finally {
+        key.fill(0);
+    }
 }
 
 /**
  * Decrypts a TOTP deeplink payload.
  *
- * Supports both the authenticated v1 format and the legacy AES format:
- *   - v1:     Base64(version | nonce | XChaCha20-Poly1305 ciphertext)
- *   - legacy: Base64(Base64(AES ciphertext)) or Base64(AES ciphertext),
- *             decrypted with the passcode
+ * Only the authenticated v1 format is accepted:
+ *   Base64(version | nonce | XChaCha20-Poly1305 ciphertext)
  *
  * @param {string} ciphertextBase64 - The Base64 payload from the deeplink.
  * @param {string} code - The TOTP passcode.
@@ -141,43 +140,28 @@ export function decryptTOTP(ciphertextBase64, code) {
         throw new Error('Invalid TOTP payload encoding');
     }
 
-    if (bytes.length >= MIN_CIPHERTEXT_LENGTH && bytes[0] === VERSION_BYTE) {
-        const nonce = bytes.subarray(1, 1 + NONCE_LENGTH);
-        const ciphertext = bytes.subarray(1 + NONCE_LENGTH);
-
-        let plaintext;
-        try {
-            plaintext = xchacha20poly1305(deriveKey(code), nonce).decrypt(ciphertext);
-        } catch (error) {
-            throw new Error('TOTP decryption failed: wrong code or tampered payload');
-        }
-
-        return bytesToUtf8(plaintext);
+    if (bytes.length < MIN_CIPHERTEXT_LENGTH) {
+        throw new Error('TOTP ciphertext too short');
     }
 
-    // Legacy AES format. Two shapes exist:
-    //   A. Base64(Base64(AES)) - the outer decode is printable ASCII
-    //   B. Base64(AES)        - the outer decode is binary ciphertext
-    // Decoding binary data as UTF-8 is lossy, so decide which shape this is
-    // from the decoded bytes and only pass valid ciphertext text to AES.
-    const legacyText = new TextDecoder().decode(bytes);
-    const isPrintableAscii = bytes.length > 0 &&
-        bytes.every((byte) => byte >= 0x20 && byte <= 0x7e);
-
-    const candidates = isPrintableAscii
-        ? [legacyText]
-        : [ciphertextBase64];
-
-    for (const candidate of candidates) {
-        try {
-            const decrypted = aes.decrypt(candidate, code).toString(ENC);
-            if (decrypted) {
-                return decrypted;
-            }
-        } catch (error) {
-            // try the next candidate
-        }
+    if (bytes[0] !== VERSION_BYTE) {
+        throw new Error(
+            `Unsupported TOTP crypto version: 0x${bytes[0].toString(16).padStart(2, '0')}`
+        );
     }
 
-    throw new Error('TOTP decryption failed: wrong code or invalid legacy payload');
+    const nonce = bytes.subarray(1, 1 + NONCE_LENGTH);
+    const ciphertext = bytes.subarray(1 + NONCE_LENGTH);
+
+    const key = deriveKey(code);
+    let plaintext;
+    try {
+        plaintext = xchacha20poly1305(key, nonce).decrypt(ciphertext);
+    } catch (error) {
+        throw new Error('TOTP decryption failed: wrong code or tampered payload');
+    } finally {
+        key.fill(0);
+    }
+
+    return bytesToUtf8(plaintext);
 }
